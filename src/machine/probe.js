@@ -1,7 +1,6 @@
 // Works out the level of every wire on the die for the instant just before the next clock edge, given
 // only the architectural state of the running machine. Used to light the chip.
 import { S } from '../hw/sim.js';
-import { RAM_SIZE, TICK } from '../iss.js';
 
 export class Probe {
   constructor(phys, regs) {
@@ -54,22 +53,16 @@ export class Probe {
     const { program: p, value: v } = this;
     for (let i = from; i < to; i += 3) v[p[i + 2]] = 1 ^ (v[p[i]] & v[p[i + 1]]);
   }
-  // machine: anything with .state and .ram laid out like Machine in hw/sim.js
-  read({ state, words }) {
-    const { value, held, regs, pins, cuts } = this;
-    const load = a => {
-      if (a >>> 0 < RAM_SIZE) return words[a >>> 2];
-      const m = a & ~3;
-      return m === 0x10000 ? state[S.KEYS] : m === 0x10004 ? (state[S.CYCLE] >>> 0) / TICK | 0 : m === 0x10008 ? state[S.CYCLE] : 0;
-    };
+  read(machine) {
+    const { value, held, regs, pins, cuts } = this, { state } = machine;
     for (const r of regs) this.put(r.bits, r.pc ? state[r.slot] >>> 2 : state[r.slot]);
     for (let i = 0; i < held.length; i += 2) value[held[i + 1]] = 1 ^ value[held[i]];
     this.part(0, cuts[0]);
-    this.instruction = load(this.word(pins.iaddr));
+    this.instruction = machine.load(this.word(pins.iaddr));
     this.put(pins.idata, this.instruction);
     this.part(cuts[0], cuts[1]);
     this.address = this.word(pins.daddr);
-    this.put(pins.drdata, load(this.address));
+    this.put(pins.drdata, machine.load(this.address));
     this.part(cuts[1], cuts[2]);
     return value;
   }

@@ -226,6 +226,12 @@ export class Machine {
   set keys(v) { this.state[S.KEYS] = v; }
   get keys() { return this.state[S.KEYS]; }
   get tone() { return this.state[S.TONE]; }
+  // What the CPU would read at an address (RAM or memory-mapped I/O)
+  load(a) {
+    if (a >>> 0 < RAM_SIZE) return this.words[a >>> 2];
+    const m = a & ~3;
+    return m === 0x10000 ? this.keys : m === 0x10004 ? (this.cycle / TICK) | 0 : m === 0x10008 ? this.cycle | 0 : 0;
+  }
   x(i) { return this.state[S.X + i]; }
   save() { return { ram: this.ram.slice(), state: this.state.slice() }; }
   restore(s) { this.ram.set(s.ram); this.state.set(s.state); }

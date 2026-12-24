@@ -4,7 +4,6 @@
 #define KEYS    (*(volatile int *)0x10000)
 #define FRAME   (*(volatile int *)0x10004)
 #define CYCLE   (*(volatile int *)0x10008)
-#define TONE    (*(volatile int *)0x10010)
 #define SCREEN  ((unsigned char *)0xB000)
 #define PALETTE ((int *)0xFB00)
 
@@ -28,6 +27,10 @@ int random_below(int limit) {
 
 int absolute(int value) {
   return value < 0 ? -value : value;
+}
+
+int clamp(int value, int low, int high) {
+  return value < low ? low : value > high ? high : value;
 }
 
 // One quarter of a sine wave, 1.0 = 16384.
@@ -82,6 +85,15 @@ void set_brightness(int level) {
   for (int i = 0; i < 256; i++) PALETTE[i] = mix(0, palette_full[i], level);
 }
 
+// The first few colours mean the same in every program.
+enum { BLACK = 0, TEXT = 1, LABEL = 2, PANEL = 3, EDGE = 4, EDGE_DARK = 5, BRIGHT = 6 };
+
+const int shared_colors[7] = {0x05060C, 0xF4F1FF, 0x8890B8, 0x0B0D1A, 0x4A5388, 0x23284A, 0xFFD166};
+
+void set_shared_colors(void) {
+  for (int i = 0; i < 7; i++) set_color(i, shared_colors[i]);
+}
+
 // ---------------------------------------------------------------- drawing
 
 void fill_rect(int x, int y, int width, int height, int color) {
@@ -109,6 +121,11 @@ void frame_rect(int x, int y, int width, int height, int top_left, int bottom_ri
   fill_rect(x, y, 1, height, top_left);
   fill_rect(x, y + height - 1, width, 1, bottom_right);
   fill_rect(x + width - 1, y, 1, height, bottom_right);
+}
+
+void draw_panel(int x, int y, int width, int height) {
+  fill_rect(x, y, width, height, PANEL);
+  frame_rect(x, y, width, height, EDGE, EDGE_DARK);
 }
 
 // ---------------------------------------------------------------- text
@@ -214,65 +231,6 @@ char *format_number(unsigned value) {
   return digit;
 }
 
-// ---------------------------------------------------------------- sound
-// One square wave. Effects are {hertz, ticks} pairs, tunes are {semitone, ticks} pairs.
-
-const unsigned short note_hertz[37] = {
-  0, 131, 139, 147, 156, 165, 175, 185, 196, 208, 220, 233, 247, 262, 277, 294, 311, 330, 349, 370, 392,
-  415, 440, 466, 494, 523, 554, 587, 622, 659, 698, 740, 784, 831, 880, 932, 988
-};
-
-const unsigned short *effect;     // what is left of the current effect, or 0
-int effect_ticks;
-const unsigned char *tune_start;  // the looping tune, or 0
-const unsigned char *tune;
-int tune_ticks;
-int muted;
-
-void play(const unsigned short *new_effect) {
-  if (muted) return;
-  effect = new_effect;
-  effect_ticks = effect[1];
-}
-
-void play_tune(const unsigned char *new_tune) {
-  tune_start = tune = new_tune;
-  tune_ticks = new_tune ? new_tune[1] : 0;
-}
-
-void silence(void) {
-  effect = 0;
-  play_tune(0);
-  TONE = 0;
-}
-
-void update_sound(int ticks) {
-  int hertz = 0;
-  if (tune) {
-    tune_ticks -= ticks;
-    while (tune_ticks <= 0) {
-      tune += 2;
-      if (tune[1] == 0) tune = tune_start;
-      tune_ticks += tune[1];
-    }
-    if (tune_ticks > 2) hertz = note_hertz[tune[0]];  // a short gap separates the notes
-  }
-  if (effect) {
-    effect_ticks -= ticks;
-    if (effect_ticks <= 0) {
-      effect += 2;
-      effect_ticks = effect[1];
-      if (effect_ticks == 0) effect = 0;
-    }
-    if (effect) hertz = effect[0];
-  }
-  TONE = hertz;
-}
-
-const unsigned short sound_move[] = {440, 1, 0, 0};
-const unsigned short sound_select[] = {523, 3, 784, 3, 1047, 5, 0, 0};
-const unsigned short sound_back[] = {523, 3, 392, 3, 262, 5, 0, 0};
-
 // ---------------------------------------------------------------- time and keys
 
 int frame_now;
@@ -292,7 +250,7 @@ void read_keys(int ticks) {
   repeat_ticks -= ticks;
   if (keys_pressed) {
     repeat_ticks = 16;
-    random_state += CYCLE;  // the player's timing is the only true randomness here
+    random_state = (random_state + CYCLE) | 1;  // the player is the only true randomness here
   } else if (repeat_ticks <= 0) {
     keys_repeated = keys_held;
     repeat_ticks = 5;
@@ -309,7 +267,6 @@ int next_frame(void) {
   int ticks = tick - frame_now;
   frame_now = tick;
   read_keys(ticks);
-  update_sound(ticks);
   return ticks;
 }
 
@@ -318,7 +275,6 @@ void fade_out(void) {
     next_frame();
     set_brightness(level);
   }
-  TONE = 0;
 }
 
 void fade_in(void) {
@@ -327,3 +283,58 @@ void fade_in(void) {
     set_brightness(level);
   }
 }
+
+// ---------------------------------------------------------------- the shaft
+// A picture of the way down, drawn once. Every pixel stores how deep its ring is, so rotating
+// the palette is enough to make you fall: no pixel changes, only what the numbers mean.
+
+enum { SHAFT = 128, SHAFT_PHASES = 16, SHAFT_SHADES = 8 };
+
+int shaft_scroll;
+
+void draw_shaft(void) {
+  unsigned char ring_depth[128];
+  unsigned char ring_shade[128];
+  for (int ring = 0; ring < 128; ring++) {
+    int shade = 7 - (ring * 3 >> 5);
+    ring_depth[ring] = 2600 / (ring + 4);
+    ring_shade[ring] = SHAFT + (shade < 0 ? 0 : shade) * SHAFT_PHASES;
+  }
+  for (int y = 0; y < SCREEN_HEIGHT; y++) {
+    unsigned char *pixel = SCREEN + y * SCREEN_WIDTH;
+    int down = absolute(y * 2 - SCREEN_HEIGHT + 1);
+    int down_wide = down * 21 >> 5;  // the shaft is as wide as the screen
+    for (int x = 0; x < SCREEN_WIDTH; x++) {
+      int across = absolute(x * 2 - SCREEN_WIDTH + 1) >> 1;
+      int side_wall = across > down_wide;
+      int ring = side_wall ? across : down_wide;
+      int along = side_wall ? down_wide : across;
+      // Four panels per half wall, alternate ones half a ring lower.
+      int panel = along * 4 >= ring * 3 || (along * 4 >= ring && along * 4 < ring * 2);
+      int phase = (ring_depth[ring] + (panel ? 8 : 0)) & 15;
+      pixel[x] = ring_shade[ring] + phase + (side_wall ? 0 : ring > 16 ? SHAFT_PHASES : 0);
+    }
+  }
+}
+
+void set_shaft_colors(int near, int lit, int far) {
+  for (int shade = 0; shade < SHAFT_SHADES; shade++) {
+    for (int phase = 0; phase < SHAFT_PHASES; phase++) {
+      int color = mix(near, lit, phase < 14 ? phase * 7 : (16 - phase) * 120);
+      set_color(SHAFT + shade * SHAFT_PHASES + phase, mix(color, far, shade * 36));
+    }
+  }
+}
+
+void fall_down_shaft(void) {
+  shaft_scroll++;
+  int offset = shaft_scroll >> 1;
+  for (int shade = SHAFT; shade < SHAFT + 128; shade += SHAFT_PHASES) {
+    for (int phase = 0; phase < SHAFT_PHASES; phase++)
+      PALETTE[shade + phase] = palette_full[shade + ((phase + offset) & 15)];
+  }
+}
+
+// Only one program runs at a time, so they take turns with the same memory for their big arrays.
+int workspace_words[1376];
+#define workspace ((unsigned char *)workspace_words)

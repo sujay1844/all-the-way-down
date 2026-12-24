@@ -1,0 +1,30 @@
+{
+  "order": ["lib.c", "stack.c", "deep.c", "zoom.c", "worm.c", "menu.c"],
+  "programs": [
+    {
+      "id": "menu", "title": "All the Way Down", "file": "menu.c",
+      "description": "The title screen. Falling down the shaft is done by rotating the palette, without redrawing a pixel.",
+      "controls": [["Up / Down", "choose"], ["A or Start", "play"]]
+    },
+    {
+      "id": "stack", "title": "STACK", "file": "stack.c",
+      "description": "Fit the falling pieces together. Left alone, it plays itself; press any key to take over.",
+      "controls": [["Left / Right", "move"], ["Down", "drop faster"], ["Up", "drop at once"], ["A", "turn"], ["B", "hold"], ["Start", "pause"], ["B + Start, or hold Start", "menu"]]
+    },
+    {
+      "id": "deep", "title": "DEEP", "file": "deep.c",
+      "description": "A dungeon drawn with 80 rays. Find the glowing stairs on each floor, from a cellar down to silicon.",
+      "controls": [["Up / Down", "walk"], ["Left / Right", "turn"], ["A + Left / Right", "sidestep"], ["B + Start, or hold Start", "menu"]]
+    },
+    {
+      "id": "dive", "title": "DIVE", "file": "zoom.c",
+      "description": "Fall into the Mandelbrot set, up to 32,768 times deeper, in 32-bit fixed point.",
+      "controls": [["Arrows", "aim"], ["A", "dive"], ["B", "rise"], ["B + Start, or hold Start", "menu"]]
+    },
+    {
+      "id": "worm", "title": "WORM", "file": "worm.c",
+      "description": "Eat five seeds and a hole opens to the next layer down. Every seed makes you longer.",
+      "controls": [["Arrows", "steer"], ["A", "again, after a crash"], ["B + Start, or hold Start", "menu"]]
+    }
+  ]
+}
