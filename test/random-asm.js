@@ -17,11 +17,13 @@ export function randomProgram(rnd, length) {
   const constant = (rd, v) => { // lui + addi
     words.push((((v + 0x800) & 0xfffff000) | (rd << 7) | 0x37) | 0, I(v & 0xfff, rd, 0, rd, 0x13));
   };
-  for (let i = 1; i < 30; i++) constant(i, pick(3) ? rnd() : special[pick(8)]);
-  constant(30, 0x8000); // data window; never written again
+  for (let i = 1; i < 29; i++) constant(i, pick(3) ? rnd() : special[pick(8)]);
+  // never written again: jump base, data window, I/O base
+  constant(29, 0x800);
+  constant(30, 0x8000);
   constant(31, 0x10000);
   while (words.length < length) {
-    const rd = pick(30), a = pick(32), b = pick(32), f3 = pick(8), left = length - words.length;
+    const rd = pick(29), a = pick(32), b = pick(32), f3 = pick(8), left = length - words.length;
     const skip = 4 * (1 + pick(Math.min(6, left + 1)));
     switch (pick(12)) {
       case 0: case 1: case 2: words.push(R((f3 === 0 || f3 === 5) && pick(2) ? 32 : 0, b, a, f3, rd, 0x33)); break;
@@ -31,7 +33,7 @@ export function randomProgram(rnd, length) {
       case 7: { const size = pick(3); words.push(Sx(pick(1024) & ~((1 << size) - 1), b, 30, size)); break; }
       case 8: words.push(Bx(skip, pick(3) ? b : a, a, [0, 1, 4, 5, 6, 7][pick(6)])); break;
       case 9: words.push(pick(2) ? J(skip, rd) : (rnd() & 0xfffff000) | (rd << 7) | (pick(2) ? 0x37 : 0x17)); break;
-      case 10: if (rd) words.push(0x17 | (rd << 7), I(8 + (skip & ~3) + pick(2), rd, 0, pick(30), 0x67)); break;
+      case 10: words.push(I((4 * words.length + skip + pick(2) - 0x800) & 0xfff, 29, 0, rd, 0x67)); break;
       case 11: words.push(pick(2) ? I(4 * pick(3), 31, 2, rd, 0x03) : Sx(0x10, b, 31, 2)); break;
     }
   }
