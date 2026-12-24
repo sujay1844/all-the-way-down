@@ -621,7 +621,7 @@ void new_stack_game(int as_demo) {
 // The well fills with grey from the bottom, then the verdict appears.
 void step_game_over(void) {
   over_timer++;
-  int row = WELL_ROWS - (over_timer >> 1);
+  int row = WELL_ROWS - 1 - (over_timer >> 1);
   if (row >= HIDDEN_ROWS) {
     for (int column = 0; column < WELL_COLUMNS; column++) if (well[row][column]) well[row][column] = GREY;
   }

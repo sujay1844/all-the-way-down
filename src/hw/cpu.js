@@ -95,18 +95,21 @@ export function buildCPU() {
 
   // ---- multiplier: 32 rows of carry-save adders, each row finishing one low bit of the product ----
   const { low, high } = n.in('multiplier', () => {
+    // Hold one operand at zero unless this is a multiplication. Without this the array would churn on
+    // every instruction: 80,000 gate flips per clock instead of a few thousand.
+    const y = n.and(x2, splat(n.or(d.mulLow, d.mulHigh), 32));
     let S = fill(32, 0), C = fill(32, 0);
     const low = [];
     for (let i = 0; i < 32; i++) {
-      const { sum, carry } = n.fullAdd(S, C, n.and(x1, splat(x2[i], 32)));
+      const { sum, carry } = n.fullAdd(S, C, n.and(x1, splat(y[i], 32)));
       low.push(sum[0]);
       S = [...sum.slice(1), 0];
       C = carry;
     }
     // The array multiplies unsigned. For signed operands subtract the other operand from the high word:
     // -v = ~v + 1, and the two +1s go in as carries.
-    const fixA = n.nand(x2, splat(n.and(d.aSigned, [x1[31]]), 32));
-    const fixB = n.nand(x1, splat(n.and(d.bSigned, [x2[31]]), 32));
+    const fixA = n.nand(y, splat(n.and(d.aSigned, [x1[31]]), 32));
+    const fixB = n.nand(x1, splat(n.and(d.bSigned, [y[31]]), 32));
     const r1 = n.fullAdd(S, C, fixA);
     const r2 = n.fullAdd(r1.sum, [1, ...r1.carry.slice(0, 31)], fixB);
     return { low, high: n.add(r2.sum, [1, ...r2.carry.slice(0, 31)]).sum };

@@ -80,7 +80,7 @@ export class Panel {
     const item = (s, i) => {
       const made = s.events.find(e => e.via === 'made' && cartridge.target(e)), name = made && cartridge.target(made), decided = s.events.some(e => e.via === 'decided');
       const e = s.events[0], when = now - e.cycle;
-      const facts = [i === 0 ? 'Drew the pixel' : decided ? 'Decided that this would run' : name ? `${name} became ${made.op === 0x23 || made.value < 4096 && made.value > -4096 ? made.value : `0x${(made.value >>> 0).toString(16)}`}` : 'Supplied a value', `${ago(when)} ago`, s.times > 1 ? `${s.times} times, back to ${ago(now - s.last.events[0].cycle)} ago` : null].filter(Boolean).join(', ');
+      const facts = [i === 0 ? 'Drew the pixel' : decided ? 'Decided that this would run' : name ? `${name} became ${made.op === 0x23 || made.value < 4096 && made.value > -4096 ? made.value : `0x${(made.value >>> 0).toString(16)}`}` : 'Supplied a value', `${ago(when)} ago`, s.times > 1 ? (ago(now - s.last.events[0].cycle) === ago(when) ? `${s.times} times` : `${s.times} times, back to ${ago(now - s.last.events[0].cycle)} ago`) : null].filter(Boolean).join(', ');
       const code = el('code');
       code.append(highlight(s.place.text));
       return el('li', {}, el('button', { type: 'button', className: 'place', textContent: `${s.place.name}, line ${s.place.line}, in ${cartridge.functionAt(e.pc) ?? 'startup'}`, onclick: () => this.source(s.place) }), code, el('p', { textContent: `${facts}.` }),

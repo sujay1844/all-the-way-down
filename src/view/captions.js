@@ -13,7 +13,7 @@ export const LEVELS = [
   { id: 'chip', name: 'Chip', from: () => 0.05, view: ({ cam }) => cam.fit(CAVITY, 0.94) },
   { id: 'cpu', name: 'Processor', from: ({ cam }) => cpuFit(cam).z * 0.8, view: ({ cam }) => cpuFit(cam) },
   { id: 'wires', name: 'Wires', from: () => 3, view: app => atStar(app, 4, 11) },
-  { id: 'gate', name: 'NAND gate', from: () => 26, view: app => atStar(app, 4, 44) },
+  { id: 'gate', name: 'NAND gate', from: () => 26, view: app => atStar(app, 4, Math.min(app.cam.free.w / 7, 58)) },
   { id: 'transistor', name: 'Transistor', from: () => 62, view: app => atStar(app, 4, Math.min(app.cam.free.w / 4.4, app.cam.free.h / 9)) },
 ];
 
@@ -59,5 +59,5 @@ export function describe(app) {
   if (z > 3) return { title: 'Wires', body: 'Four layers of metal, alternating across and up. Bright is 1, dark is 0. No two wires touch: the circuit read back from these shapes matches the design exactly. Click a wire to follow it.' };
   const area = z > 0.75 && app.labels.areas.find(r => inside(r, x, y));
   if (area) { const [title, body] = BLOCKS[area.key]; return { title, body, level: 'cpu' }; }
-  return { title: 'The processor', body: `${count} NAND gates, coloured by job and lit by what they carry at this moment. It runs RISC-V code, one instruction per clock. Slow the clock down below to watch single instructions pass.` };
+  return { title: 'The processor', level: 'cpu', body: `${count} NAND gates, coloured by job and lit by what they carry at this moment. It runs RISC-V code, one instruction per clock. Slow the clock down below to watch single instructions pass.` };
 }

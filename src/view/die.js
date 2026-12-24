@@ -37,7 +37,8 @@ layout(location=0) in vec4 aCell; layout(location=1) in vec4 aTint; uniform floa
 void main() {
   vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
   vec2 s = light(int(aCell.w));
-  vec3 c = aTint.rgb * (0.20 + 0.62 * s.r) + ${HOT} * s.g * 0.55;
+  // Idle NANDs mostly output 1, so level alone would make resting silicon bright: activity leads
+  vec3 c = aTint.rgb * (0.17 + 0.22 * s.r + 0.70 * s.g) + ${HOT} * s.g * 0.38;
   vColor = vec4(c, uAlpha);
   gl_Position = clip(aCell.xy + vec2(0.15, 0.5) + corner * vec2(3.7, 7.0));
 }`;

@@ -72,7 +72,8 @@ export class Board {
     let delay = 0;
     for (let i = 0; i < 8; i++) {
       delay += sim.settle();
-      sim.setWord(pins.idata.bits, memory.load(sim.word(pins.iaddr.bits)));
+      const pc = sim.word(pins.iaddr.bits);
+      sim.setWord(pins.idata.bits, memory.fetch ? memory.fetch(pc) : memory.load(pc));
       sim.setWord(pins.drdata.bits, memory.load(sim.word(pins.daddr.bits)));
       if (!sim.now.length) return delay;
     }

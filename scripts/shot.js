@@ -98,7 +98,7 @@ if (process.argv[1] === new URL(import.meta.url).pathname) {
   for (const target of parseTicks(tickText)) {
     for (; tick < target && !machine.halted; tick++) { machine.keys = keysAt(keys, tick); machine.run(TICK - machine.cycle % TICK); }
     shots.push(machine.ram.slice());
-    console.log(`tick ${tick} hash ${hash(machine.ram)} tone ${machine.tone}${machine.halted ? ' HALTED pc=' + machine.pc.toString(16) : ''}`);
+    console.log(`tick ${tick} hash ${hash(machine.ram)}${machine.halted ? ' HALTED pc=' + machine.pc.toString(16) : ''}`);
   }
   console.log(`frames ${machine.frames} in ${tick} ticks, ${machine.dropped} ticks missed, busy avg ${Math.round(machine.busy / machine.frames)} max ${machine.busyMax} of ${TICK}`);
   if (machine.out) console.log('console: ' + machine.out);

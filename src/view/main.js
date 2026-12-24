@@ -18,6 +18,8 @@ import { Panel, pixelRect } from './panel.js';
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+const READABLE = new Set(['pause', 'gates', 'step']); // speeds at which single instructions can be followed
+
 async function unpack(base64) {
   const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -40,7 +42,7 @@ async function boot() {
   };
   app.view = name => LEVELS.find(l => l.id === name).view(app);
   app.fly = (to, opts) => app.cam.fly(typeof to === 'string' ? app.view(to) : to, { still: calm, ...opts });
-  app.setSpeed = id => { runner.setSpeed(id); showSpeed(); };
+  app.setSpeed = id => { runner.setSpeed(id); showSpeed(); app.reframe(); };
   app.panel = new Panel(app, $);
   app.tour = new Tour(app, $);
 
@@ -51,9 +53,11 @@ async function boot() {
     dpr = Math.min(2, devicePixelRatio || 1);
     const w = innerWidth, h = innerHeight;
     for (const id of ['back', 'chip', 'front']) { $(id).width = w * dpr; $(id).height = h * dpr; }
-    const bar = $('bar').offsetHeight, wide = w > 1000;
+    const bar = $('bar').offsetHeight, wide = w > 1000, strip = w > 1250 && READABLE.has(runner.speed.id) ? 74 : 0, right = $('panel').hidden ? 14 : $('panel').offsetWidth + 30;
     // Text lives in a column on the left when there is room, so views are framed in what remains
-    app.cam.resize(w, h, wide ? { l: 316, t: 14, r: $('panel').hidden ? 14 : $('panel').offsetWidth + 30, b: bar + 14 } : { l: 8, t: w > 760 ? 14 : 60, r: 8, b: bar + 150 });
+    app.cam.resize(w, h, wide ? { l: 316, t: 14, r: right, b: bar + 14 + strip } : { l: 8, t: w > 760 ? 14 : 60, r: 8, b: bar + 170 });
+    $('now').style.left = `${(316 + w - right) / 2}px`;
+    $('now').style.width = `${Math.min(620, w - right - 330)}px`;
     app.labels.bottom = bar;
     app.labels.inset = wide ? 316 : 0;
   };
@@ -61,14 +65,13 @@ async function boot() {
   app.reframe = () => {
     const { cam } = app, { focus, z, free: before } = cam;
     resize();
-    const now = cam.free;
-    app.fly(cam.at(focus.x, focus.y, z > 20 ? z : z * now.w / before.w), { ms: 450 });
+    const now = cam.free, rw = now.w / before.w, rh = now.h / before.h;
+    if (rw === 1 && rh === 1) return;
+    app.fly(cam.at(focus.x, focus.y, z > 8 ? z : z * (rw < 1 || rh < 1 ? Math.min(rw, rh) : Math.max(rw, rh))), { ms: 450 });
   };
   // Put a newly compiled program into the console
   app.insert = () => { runner.reset(cartridge.image); app.sections = cartridge.sections(); app.setSpeed('full'); };
   addEventListener('resize', resize);
-  resize();
-  app.cam.set(app.view('console'));
 
   // ---- controls ----
   $('ladder').innerHTML = LEVELS.map(l => `<button type="button" data-id="${l.id}">${l.name}</button>`).join('');
@@ -77,6 +80,9 @@ async function boot() {
   const showSpeed = () => { for (const b of $('speeds').children) b.setAttribute('aria-pressed', b.dataset.id === runner.speed.id); };
   $('speeds').onclick = e => { if (e.target.dataset.id) app.setSpeed(e.target.dataset.id); };
   showSpeed();
+  resize(); // only now does the bar have its final height
+  app.cam.set(app.view('console'));
+  document.fonts.ready.then(app.reframe);
   let resume = null;
   $('timeline').oninput = e => {
     resume ??= runner.speed.id;
@@ -173,10 +179,9 @@ async function boot() {
   }
 
   // ---- what is running, when it is slow enough to read ----
-  const readable = new Set(['pause', 'gates', 'step']);
   let shownPc = -1;
   const showNow = () => {
-    const on = readable.has(runner.speed.id), pc = machine.pc;
+    const on = READABLE.has(runner.speed.id), pc = machine.pc;
     $('now').hidden = !on;
     if (!on) { shownPc = -1; return; }
     const place = cartridge.at(pc);
@@ -213,7 +218,7 @@ async function boot() {
     if (app.mark >= 0 && app.lit) outline(front, app.cam, pixelRect(app.lit));
     showNow();
 
-    const cap = app.tour.active ? null : describe(app);
+    const about = describe(app), cap = app.tour.active ? null : about;
     if (cap && cap.title + cap.body !== captionKey) {
       captionKey = cap.title + cap.body;
       $('caption').querySelector('h1').textContent = cap.title;
@@ -221,7 +226,7 @@ async function boot() {
     }
     if (!cap) captionKey = '';
     const level = LEVELS.findLast(l => app.cam.z >= l.from(app)) ?? LEVELS[0];
-    for (const b of $('ladder').children) b.setAttribute('aria-current', b.dataset.id === (cap?.level ?? level.id));
+    for (const b of $('ladder').children) b.setAttribute('aria-current', b.dataset.id === (about.level ?? level.id));
     if (document.activeElement !== $('timeline') || !resume) $('timeline').value = runner.end > runner.oldest ? 1000 * (runner.cycle - runner.oldest) / (runner.end - runner.oldest) : 1000;
     const behind = (runner.end - runner.cycle) / FULL;
     $('when').textContent = runner.halted ? 'Halted' : behind > 0.02 ? `${behind.toFixed(1)} s ago` : runner.speed.id === 'pause' ? 'Paused' : 'Live';

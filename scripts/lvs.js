@@ -1,11 +1,9 @@
 // Throw the design away, recover the circuit from the drawn shapes, and check it.
 //   node scripts/lvs.js          compare the recovered netlist with the design
-//   node scripts/lvs.js boot N   run N clocks of the software on the recovered netlist
-import { readFileSync, existsSync } from 'node:fs';
+// scripts/boot.js goes further and boots the software on the recovered netlist.
+import { readFileSync } from 'node:fs';
 import { buildCPU } from '../src/hw/cpu.js';
 import { toPhysical } from '../src/hw/physical.js';
-import { EventSim, Board } from '../src/hw/eventsim.js';
-import { ISS, FB, PAL } from '../src/iss.js';
 import { floorplan } from '../src/phys/floorplan.js';
 import { L } from '../src/phys/cell.js';
 import { readLayout, maskShapes, powerLabels } from '../src/phys/layout.js';
@@ -24,7 +22,7 @@ const gates = recogniseGates(found);
 lap(`${gates.out.length} gates recognised, every one a NAND`);
 if (found.violations) process.exitCode = 1;
 
-if (process.argv[2] !== 'boot') {
+if (process.argv[1].endsWith('lvs.js')) {
   // Colour refinement: start from the pin names, then repeatedly recolour every net by what drives it and
   // what it feeds. Equal circuits end with equal colours; a net with a unique colour is matched for certain.
   const names = pads.map(p => `${p.name}[${p.bit}]`);

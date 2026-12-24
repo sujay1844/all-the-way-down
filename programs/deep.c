@@ -42,7 +42,12 @@ enum { SEEN = 128 };  // added to DOOR_GAP once the minimap may show a square
 struct room { int x, y, width, height; };
 struct room rooms[ROOMS];
 
-struct gem { int x, y, taken; };
+struct gem {
+  int x, y, taken;
+  int ahead;               // distance in front of you, 1.0 = 16384
+  int first, last;         // the columns it covers this frame, if any
+  int top, bottom, texel_step;
+};
 struct gem gems[GEMS];
 
 // Positions are fixed point with 65536 to a square; angles have 4096 to a turn.
@@ -400,29 +405,36 @@ const unsigned char gem_shape[8][8] = {
   {3, 3, 3, 2, 2, 2, 1, 1}, {0, 3, 2, 2, 2, 1, 1, 0}, {0, 0, 2, 2, 1, 1, 0, 0}, {0, 0, 0, 2, 1, 0, 0, 0}
 };
 
-void draw_gem(struct gem *gem) {
+// Works out where a gem appears this frame.
+void place_gem(struct gem *gem) {
+  gem->last = 0;
+  if (gem->taken) return;
   int away_x = (gem->x - eye_x) >> 4, away_y = (gem->y - eye_y) >> 4;
-  int ahead = (away_x * (look_x >> 2) + away_y * (look_y >> 2)) >> 10;  // 1.0 = 16384
+  int ahead = (away_x * (look_x >> 2) + away_y * (look_y >> 2)) >> 10;
   int aside = (away_y * (look_x >> 2) - away_x * (look_y >> 2)) >> 10;
   if (ahead < 4096) return;
   int scale = reciprocal(ahead) >> 13;  // pixels per square at that distance
   int size = scale * 5 >> 4;
   if (size < 2) return;
-  int left = 80 + (aside * scale >> 14) - (size >> 1);
-  int top = HORIZON + (scale >> 3) + (sine(frame_now * 64) * scale >> 18) - (size >> 1);
-  int texel_step = (8 << 16) / size;
-  int first = left >> 1, last = (left + size) >> 1;
-  for (int column = first < 0 ? 0 : first; column < last && column < RAYS; column++) {
-    if (RAY_DISTANCE[column] < ahead >> 4) continue;
-    int u = (column - first) * 2 * texel_step >> 16;
-    int texel = 0;
-    unsigned char *pixel = SCREEN + top * SCREEN_WIDTH + column * 2;
-    for (int row = top; row < top + size && row < VIEW_HEIGHT; row++) {
-      int facet = gem_shape[texel >> 16 & 7][u & 7];
-      if (facet && row >= 0) pixel[0] = pixel[1] = DEEP_GEM - 1 + facet;
-      texel += texel_step;
-      pixel += SCREEN_WIDTH;
-    }
+  gem->ahead = ahead;
+  gem->first = (80 + (aside * scale >> 14) - (size >> 1)) >> 1;
+  gem->last = gem->first + (size >> 1);
+  gem->top = HORIZON + (scale >> 3) + (sine(frame_now * 64) * scale >> 18) - (size >> 1);
+  gem->bottom = gem->top + size;
+  gem->texel_step = (8 << 16) / size;
+}
+
+// Paints one column of a gem, straight after the wall behind it so that it never flickers.
+void draw_gem_slice(struct gem *gem, int column) {
+  if (RAY_DISTANCE[column] < gem->ahead >> 4) return;
+  int u = (column - gem->first) * 2 * gem->texel_step >> 16 & 7;
+  int texel = 0;
+  unsigned char *pixel = SCREEN + gem->top * SCREEN_WIDTH + column * 2;
+  for (int row = gem->top; row < gem->bottom && row < VIEW_HEIGHT; row++) {
+    int facet = gem_shape[texel >> 16 & 7][u];
+    if (facet && row >= 0) pixel[0] = pixel[1] = DEEP_GEM - 1 + facet;
+    texel += gem->texel_step;
+    pixel += SCREEN_WIDTH;
   }
 }
 
@@ -432,12 +444,13 @@ void draw_view(void) {
   // Rays fan out across a plane one square ahead; neighbours differ by a constant.
   int fan_x = -look_y, fan_y = look_x;
   int ray_x = look_x * 64 - fan_x * 40 + (fan_x >> 1), ray_y = look_y * 64 - fan_y * 40 + (fan_y >> 1);
+  for (int i = 0; i < GEMS; i++) place_gem(&gems[i]);
   for (int column = 0; column < RAYS; column++) {
     cast_ray(column, ray_x >> 6, ray_y >> 6);
+    for (int i = 0; i < GEMS; i++) if (column >= gems[i].first && column < gems[i].last) draw_gem_slice(&gems[i], column);
     ray_x += fan_x;
     ray_y += fan_y;
   }
-  for (int i = 0; i < GEMS; i++) if (!gems[i].taken) draw_gem(&gems[i]);
 }
 
 // ---------------------------------------------------------------- instruments
