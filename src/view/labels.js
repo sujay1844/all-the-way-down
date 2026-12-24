@@ -26,6 +26,19 @@ export class Labels {
     });
   }
 
+  // Dim everything but the gate that the caption describes
+  spotlight(ctx, cam) {
+    const { x, y } = cam.focus, g = this.chip.gate(x, y);
+    if (g < 0) return;
+    const r = this.chip.gateRect(g), [px, py] = cam.toScreen(r.x, r.y);
+    ctx.globalAlpha = Math.min(0.55, (cam.z - 26) / 30);
+    ctx.fillStyle = '#120c18';
+    ctx.beginPath();
+    ctx.rect(0, 0, cam.w, cam.h);
+    ctx.rect(px, py, SLOT_W * cam.z, SLOT_H * cam.z);
+    ctx.fill('evenodd');
+    ctx.globalAlpha = 1;
+  }
   draw(ctx, cam, app) {
     const z = cam.z;
     this.ctx = ctx;
@@ -35,6 +48,7 @@ export class Labels {
     this.memory(app);
     if (z < 5) this.blocks();
     if (z > 0.5) this.registers(app);
+    if (z > 26 && app.pick < 0) this.spotlight(ctx, cam);
     if (z > 24) this.gates(app);
     this.scaleBar();
   }
