@@ -671,7 +671,7 @@ void run_stack(int as_demo) {
   while (!quit) {
     next_frame();
     rotate_backdrop();
-    if (demo) draw_corner();
+    if (demo && (frame_now & 31) == 0) draw_corner();
     if (demo && keys_pressed) new_stack_game(0);
     else if (game_over) step_game_over();
     else step_stack();

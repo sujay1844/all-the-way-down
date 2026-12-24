@@ -26,7 +26,7 @@ class Cartridge {
     return { file, line, name: this.fileNames[file], text: (this.text[file]?.[line - 1] ?? '').trim() };
   }
   functionAt(pc) { return this.functions.find(f => pc >= f.start && pc < f.end)?.name; }
-  asm(pc) { return pc < this.image.length ? disasm(this.words[pc >> 2], pc) : ''; }
+  instruction(pc) { return pc < this.image.length ? disasm(this.words[pc >> 2], pc) : ''; }
   // Name of the variable an instruction's result went into, if it has one
   target({ pc, op, addr }) {
     if (op === 0x23) {

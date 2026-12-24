@@ -1,12 +1,13 @@
 // Replace calls of small functions by their (already optimised) bodies. Instructions keep their original source line.
-import { Block, Ins, Slot, faddr, isLeaf, link, val } from './ir.js';
+import { Block, Ins, Slot, analyse, faddr, isLeaf, link, val } from './ir.js';
 
-const SMALL = 40, SINGLE_USE = 160, MAX_CALLER = 2500;
+const SINGLE_USE = 160, PER_LOOP = 8, MAX_CALLER = 1500;
 
 export const sizeOf = fn => fn.blocks.reduce((n, b) => n + b.phis.length + b.ins.filter(i => i.op !== 'dbg').length, 0);
 
 /** `callCounts`: function symbol -> number of call sites in the program. */
 export function inlineCalls(fn, callCounts) {
+  analyse(fn);
   let size = sizeOf(fn), changed = false;
   for (let k = 0; k < fn.blocks.length; k++) {
     const b = fn.blocks[k], at = b.ins.findIndex(i => i.op === 'call' && wanted(i, fn, callCounts, size));
@@ -18,15 +19,18 @@ export function inlineCalls(fn, callCounts) {
   return changed;
 }
 
+/** Memory is small, so copies are made only if they cost no more than the call itself, or a little more inside loops. */
 function wanted(call, fn, callCounts, size) {
   const callee = call.sym.ir;
   if (!callee?.ready || callee === fn || callee.noInline) return false;
-  const limit = callCounts.get(call.sym) === 1 ? SINGLE_USE : SMALL + 2 * callee.params.length;
+  const callCost = call.args.length + 2, depth = call.block.loop?.depth ?? 0;
+  const limit = callCounts.get(call.sym) === 1 ? SINGLE_USE : callCost + PER_LOOP * Math.min(depth, 2);
   return callee.inlineSize <= limit && size + callee.inlineSize <= MAX_CALLER;
 }
 
 function splice(fn, b, at) {
   const call = b.ins[at], callee = call.sym.ir, map = new Map(), rest = new Block();
+  rest.loop = b.loop;
   // Split the calling block; `rest` takes over everything after the call.
   rest.ins = b.ins.splice(at).slice(1);
   for (const i of rest.ins) i.block = rest;
@@ -58,6 +62,7 @@ function splice(fn, b, at) {
   };
   const returned = [], order = [];
   for (const [old, block] of blocks) {
+    block.loop = b.loop;
     order.push(block);
     block.phis = old.phis.map(i => copy(i, block));
     for (const i of old.ins) {

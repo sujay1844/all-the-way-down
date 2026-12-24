@@ -57,7 +57,13 @@ async function boot() {
     app.labels.bottom = bar;
     app.labels.inset = wide ? 316 : 0;
   };
-  app.reframe = resize;
+  // The free area changed: keep what was in the middle there, and everything that was visible
+  app.reframe = () => {
+    const { cam } = app, { focus, z, free: before } = cam;
+    resize();
+    const now = cam.free;
+    app.fly(cam.at(focus.x, focus.y, z > 20 ? z : z * now.w / before.w), { ms: 450 });
+  };
   // Put a newly compiled program into the console
   app.insert = () => { runner.reset(cartridge.image); app.sections = cartridge.sections(); app.setSpeed('full'); };
   addEventListener('resize', resize);
@@ -179,7 +185,7 @@ async function boot() {
       shownPc = pc;
       $('now-c').textContent = place ? place.text : '';
       $('now-place').textContent = place ? `${place.name}, line ${place.line}` : 'startup';
-      $('now-asm').textContent = cartridge.asm(pc);
+      $('now-asm').textContent = cartridge.instruction(pc);
     }
     $('now-delay').textContent = runner.gate ? `${runner.gate.delay} gate delays into this clock` : `clock ${machine.cycle.toLocaleString('en-US')}`;
   };

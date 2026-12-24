@@ -7,7 +7,7 @@ import { SCREEN, PIXEL } from './world.js';
 
 const KEYS = ['left', 'right', 'up', 'down', 'A', 'B', 'Start'];
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
-const ago = clocks => { const s = clocks / FULL; return s < 0.0005 ? `${clocks.toLocaleString('en-US')} clocks` : s < 1 ? `${(s * 1000).toPrecision(2)} ms` : `${s.toFixed(1)} s`; };
+const ago = clocks => { const s = clocks / FULL; return s < 0.0005 ? `${clocks.toLocaleString('en-US')} clocks` : s < 1 ? s < 0.01 ? `${(s * 1000).toFixed(1)} ms` : `${Math.round(s * 1000)} ms` : `${s.toFixed(1)} s`; };
 const TOKENS = /(\/\/.*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(0x[\da-fA-F]+|\d+)\b|\b(if|else|while|for|do|return|break|continue|switch|case|default|static|const|struct|enum|typedef|sizeof|volatile)\b|\b(int|unsigned|char|short|void|signed)\b|(^\s*#.*$)/gm;
 
 export function highlight(text) {
@@ -60,7 +60,7 @@ export class Panel {
     const css = `rgb(${colour})`, now = app.runner.cycle;
     const swatch = el('div', { className: 'swatch' }, el('i'), el('p', { textContent: `Memory byte ${r.target.toString(16)} holds ${value}. Colour ${value} in the table is #${colour.map(c => c.toString(16).padStart(2, '0')).join('')}.` }));
     swatch.firstChild.style.background = css;
-    const play = el('div', { className: 'row' }, el('button', { type: 'button', className: 'go', textContent: 'Resume', onclick: () => { this.close(); app.setSpeed(before === 'pause' ? 'full' : before); } }), el('button', { type: 'button', textContent: 'Pick another pixel', onclick: () => { this.close(); app.setAim(true); } }));
+    const play = el('div', { className: 'row' }, el('button', { type: 'button', className: 'go', textContent: 'Resume', onclick: () => { this.close(); app.lit = null; app.setSpeed(before === 'pause' ? 'full' : before); app.fly('screen'); } }), el('button', { type: 'button', textContent: 'Pick another pixel', onclick: () => { this.close(); app.setAim(true); } }));
     if (!r.found) return [swatch, el('p', { textContent: `Nothing has written to it in the last ${ago(r.walked)}. It was drawn before that and has not changed since.` }), play];
 
     const steps = [], add = (events, note) => { const place = cartridge.at(events[0].pc); if (place) steps.push({ place, events, note }); };

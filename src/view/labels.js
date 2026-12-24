@@ -60,7 +60,7 @@ export class Labels {
     const a = near * far;
     this.text('Processor', x, y - 26, { size: 15, alpha: a });
     this.text('Memory', mx, y - 26, { size: 15, alpha: a });
-    const hint = Math.min(1, Math.max(0, (0.012 - z) / 0.004)) * Math.min(1, Math.max(0, (z - 0.0045) / 0.002));
+    const hint = 0;
     const [cx, cy] = cam.toScreen(CHIP.x, WINDOW.y);
     this.text('The game runs on this chip. Zoom in.', cx, cy - 16, { alpha: hint });
   }
