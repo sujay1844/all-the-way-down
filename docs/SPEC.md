@@ -7,7 +7,8 @@ metal is a placed-and-routed layout from which the same netlist can be extracted
 
 ## CPU
 - RV32I plus Zmmul (`mul mulh mulhsu mulhu`). No divide, no CSRs, no compressed, no interrupts.
-- Single cycle: every instruction takes exactly one clock, loads included. Reset PC = 0. Regs reset to 0.
+- Single cycle: every instruction takes exactly one clock, loads included. Reset PC = 0. Registers are undefined at power-up
+  (0 in the simulators, noise in the physical netlist); programs must not depend on them.
 - `ecall`/`ebreak` halt the machine. `fence` is a no-op. Other encodings are undefined.
 - Accesses must be naturally aligned (LH/SH 2, LW/SW 4). Little endian.
 

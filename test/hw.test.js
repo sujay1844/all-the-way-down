@@ -31,3 +31,25 @@ test('random instruction streams agree with the reference model on every clock',
   }
   assert.ok(clocks > 100000);
 });
+
+test('with registers expanded to NAND latches, the bare gates still run programs', async () => {
+  const { toPhysical } = await import('../src/hw/physical.js');
+  const { EventSim, Board } = await import('../src/hw/eventsim.js');
+  const phys = toPhysical(buildCPU());
+  const regs = buildCPU().regs.filter(r => r.name !== 'pc');
+  let slowest = 0;
+  for (let seed = 1000; seed < 1006; seed++) {
+    const image = randomProgram(random(seed), 400), iss = new ISS(image), memory = new ISS(image);
+    const board = new Board(new EventSim(phys), phys.pins, memory);
+    for (; !iss.halted; ) {
+      iss.step();
+      if (iss.halted) break;
+      slowest = Math.max(slowest, board.clock());
+      assert.equal(board.sim.word(phys.pins.iaddr.bits), iss.pc, `seed ${seed} clock ${iss.cycle}`);
+      if (iss.cycle < 62) continue; // registers hold power-up noise until the program sets them
+      for (const r of regs) assert.equal(board.sim.word(r.q), iss.x[+r.name.slice(1)], `seed ${seed} clock ${iss.cycle} ${r.name}`);
+    }
+    assert.deepEqual(Buffer.from(memory.ram), Buffer.from(iss.ram));
+  }
+  console.log(`${phys.a.length} NAND gates, ${phys.latches.length} latches, slowest clock ${slowest} gate delays`);
+});
