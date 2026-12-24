@@ -209,6 +209,7 @@ export class Machine {
     const m = new Machine();
     m.exports = instance.exports;
     m.ram = new Uint8Array(m.exports.mem.buffer, 0, RAM_SIZE);
+    m.words = new Int32Array(m.exports.mem.buffer, 0, RAM_SIZE / 4);
     m.state = new Int32Array(m.exports.mem.buffer, STATE, 512);
     m.reset(image);
     return m;
