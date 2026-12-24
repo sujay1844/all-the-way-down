@@ -63,6 +63,8 @@ export class Board {
       this.low();
       if (rst) this.high();
     }
+    memory.cycle = 0; // the cycle counter is held during reset
+    this.answer();
   }
   // Let logic and memory answer each other until quiet; returns gate delays taken
   answer() {
