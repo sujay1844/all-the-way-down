@@ -1,0 +1,9 @@
+[package]
+name = "pnr"
+version = "0.1.0"
+edition = "2021"
+[[bin]]
+name = "pnr"
+path = "main.rs"
+[profile.release]
+debug = 1
