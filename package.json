@@ -1,0 +1,2 @@
+{ "name": "all-the-way-down", "version": "0.1.0", "private": true, "type": "module",
+  "scripts": { "test": "node --test --test-concurrency=2 test/", "build": "bun scripts/build.js" } }
