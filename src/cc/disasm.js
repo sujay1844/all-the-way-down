@@ -28,6 +28,8 @@ export function disasm(word, pc = 0) {
     case 'R':
       if (name === 'sub' && rs1 === 'zero') return `neg ${rd}, ${rs2}`;
       if (name === 'sltu' && rs1 === 'zero') return `snez ${rd}, ${rs2}`;
+      if (name === 'slt' && rs2 === 'zero') return `sltz ${rd}, ${rs1}`;
+      if (name === 'slt' && rs1 === 'zero') return `sgtz ${rd}, ${rs2}`;
       return `${name} ${rd}, ${rs1}, ${rs2}`;
     case 'I':
       if (name === 'fence') return 'fence';
@@ -40,12 +42,13 @@ export function disasm(word, pc = 0) {
     case 'SH': return `${name} ${rd}, ${rs1}, ${imm & 31}`;
     case 'L':
       if (word === 0x8067) return 'ret';
+      if (name === 'jalr') return `${rd === 'zero' ? 'jr' : rd === 'ra' ? 'jalr' : `jalr ${rd},`} ${imm ? `${imm}(${rs1})` : rs1}`;
       return `${name} ${rd}, ${imm}(${rs1})`;
     case 'S': return `${name} ${rs2}, ${word >> 25 << 5 | word >> 7 & 31}(${rs1})`;
     case 'B': {
       const target = at(word >> 31 << 12 | (word >> 7 & 1) << 11 | (word >> 25 & 63) << 5 | (word >> 8 & 15) << 1);
+      if (rs1 === 'zero' && (name === 'blt' || name === 'bge') && (rs2 !== 'zero' || name === 'bge')) return `${name === 'blt' ? 'bgtz' : 'blez'} ${rs2}, ${target}`;
       if (rs2 === 'zero' && d.funct3 < 6) return `${name}z ${rs1}, ${target}`;
-      if (rs1 === 'zero' && (name === 'blt' || name === 'bge')) return `${name === 'blt' ? 'bgtz' : 'blez'} ${rs2}, ${target}`;
       return `${name} ${rs1}, ${rs2}, ${target}`;
     }
     case 'U': return `${name} ${rd}, 0x${(word >>> 12).toString(16)}`;

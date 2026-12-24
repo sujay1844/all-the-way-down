@@ -22,6 +22,7 @@ export const INSTRUCTIONS = {
 /** Encode one instruction. `imm` is a byte offset for branches and jumps, the full 32-bit value for lui/auipc. */
 export function encode(name, rd = 0, rs1 = 0, rs2 = 0, imm = 0) {
   const d = INSTRUCTIONS[name], base = d.opcode | (d.funct3 ?? 0) << 12, dst = rd << 7, a = rs1 << 15, b = rs2 << 20;
+  if ((rd | rs1 | rs2) >>> 5) throw new Error(`${name}: bad register`);
   const limit = { I: 2048, L: 2048, S: 2048, B: 4096, J: 1 << 20 }[d.form];
   if (limit && (imm < -limit || imm >= limit)) throw new Error(`${name}: immediate ${imm} out of range`);
   switch (d.form) {

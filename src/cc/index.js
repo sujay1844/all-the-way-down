@@ -8,7 +8,7 @@ import { promote } from './ssa.js';
 import { markEscapes, summarize } from './alias.js';
 import { cleanCfg, removeDead, simplify } from './opt.js';
 import { inlineCalls, sizeOf } from './inline.js';
-import { hoist, reassociate, reduceStrength } from './loops.js';
+import { hoist, reassociate, reduceStrength, shiftCounters } from './loops.js';
 import { dedupe, legalize } from './legalize.js';
 import { allocate } from './regalloc.js';
 import { emit } from './emit.js';
@@ -69,9 +69,11 @@ export function compile(files) {
   // Loops, then machine-level work, which needs the addresses of the globals.
   for (const fn of live) {
     simplify(fn);
+    hoist(fn);
     reassociate(fn);
     hoist(fn);
     simplify(fn);
+    shiftCounters(fn);
     reduceStrength(fn);
     simplify(fn);
     hoist(fn);
@@ -85,8 +87,8 @@ export function compile(files) {
     dedupe(fn);
     hoist(fn, false);
     dedupe(fn);
-    removeDead(fn);
     cleanCfg(fn);
+    removeDead(fn); // last: a dead instruction would be left without a register
     allocate(fn);
     return { sym: fn.sym, ...emit(fn) };
   });

@@ -1,8 +1,8 @@
 // Register allocation by graph colouring (Chaitin-Briggs) directly on SSA form. Phis are coalesced with their arguments
 // where possible; the copies that remain are made on the control-flow edges by the emitter. Calls do not use the full
 // calling convention's clobber set but the registers the callee really touches, which is known because callees go first.
-import { Ins, Slot, analyse, frequency, hasResult, isLeaf, splitEdge } from './ir.js';
-import { SP, costOf } from './legalize.js';
+import { Ins, Slot, analyse, dominates, frequency, hasResult, isLeaf, isPure, splitEdge } from './ir.js';
+import { SP, costOf, fits12 } from './legalize.js';
 
 const mask = (...regs) => regs.reduce((m, r) => m | 1 << r, 0);
 const TEMPS = [5, 6, 7, 28, 29, 30, 31], ARGS = [10, 11, 12, 13, 14, 15, 16, 17], SAVED = [8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27];
@@ -10,14 +10,15 @@ export const RA = 1, TP = 4, A0 = 10; // tp is never allocated: it is the scratc
 export const CALLER_SAVED = mask(...TEMPS, ...ARGS), CALLEE_SAVED = mask(...SAVED);
 const ALL = CALLER_SAVED | CALLEE_SAVED;
 const ORDER = [...TEMPS, ...[...ARGS].reverse(), ...SAVED];
-export const popcount = n => { n -= n >>> 1 & 0x55555555; n = (n & 0x33333333) + (n >>> 2 & 0x33333333); return Math.imul(n + (n >>> 4) & 0x0f0f0f0f, 0x01010101) >>> 24; };
+const popcount = n => { n -= n >>> 1 & 0x55555555; n = (n & 0x33333333) + (n >>> 2 & 0x33333333); return Math.imul(n + (n >>> 4) & 0x0f0f0f0f, 0x01010101) >>> 24; };
 
 /** Registers a call overwrites, as seen by its caller. */
 export const clobbersOf = call => (call.sym.clobbers ?? CALLER_SAVED) | mask(...ARGS.slice(0, Math.max(call.args.length, hasResult(call) ? 1 : 0)));
 
 /** Give every value a register (`reg`) or a stack slot (`home`). */
 export function allocate(fn) {
-  const loops = analyse(fn) && fn.loops;
+  analyse(fn);
+  delayUpdates(fn);
   for (const b of [...fn.blocks]) if (b.succs.length > 1) for (const s of [...b.succs]) if (s.phis.length) {
     const mid = splitEdge(fn, b, s);
     let loop = s.loop;
@@ -27,8 +28,35 @@ export function allocate(fn) {
   for (let round = 0; ; round++) {
     const spilled = new Coloring(fn).run();
     if (!spilled.length) return;
-    if (round > 20) throw new Error(`register allocation of ${fn.name} does not converge (${loops.length} loops)`);
+    if (round > 20) throw new Error(`register allocation of ${fn.name} does not converge`);
     spill(fn, spilled);
+  }
+}
+
+/**
+ * Let a loop variable and its next value share a register: move `next = i + 1` below the last use of i in its block,
+ * and where i is still an address after that, address relative to next.
+ */
+function delayUpdates(fn) {
+  for (const b of fn.blocks) for (const s of b.succs) for (const phi of s.phis) {
+    const next = phi.args[s.preds.indexOf(b)], at = next.block === b && isPure(next) && next.args.includes(phi) ? b.ins.indexOf(next) : -1;
+    if (at < 0) continue;
+    let to = at;
+    for (let k = at + 1; k < b.ins.length; k++) {
+      const i = b.ins[k];
+      if (i.op === 'dbg') continue;
+      if (i.args.includes(next)) break;
+      if (i.args.includes(phi)) to = k;
+    }
+    if (to === b.ins.length - 1) continue;
+    b.ins.splice(at, 1);
+    b.ins.splice(to, 0, next);
+  }
+  const nextOf = new Map();
+  for (const loop of fn.loops) for (const phi of loop.header.phis) for (const a of phi.args) if (a.op === 'add' && a.args.length === 1 && a.args[0] === phi) nextOf.set(phi, a);
+  if (nextOf.size) for (const b of fn.blocks) for (const i of b.ins) {
+    const next = (i.op === 'load' || i.op === 'store') && nextOf.get(i.args[0]);
+    if (next && next.block !== b && dominates(next.block, b) && fits12(i.imm - next.imm)) { i.args[0] = next; i.imm -= next.imm; }
   }
 }
 
@@ -41,7 +69,6 @@ class Coloring {
 
   run() {
     this.number();
-    if (!this.values.length) return [];
     this.liveness();
     this.buildGraph();
     this.coalesce();
@@ -220,7 +247,10 @@ class Coloring {
       colors[v] = reg;
       touched |= 1 << reg;
     }
-    if (!spilled.length) { values.forEach((v, k) => { v.reg = colors[find(k)]; }); this.fn.touched = touched; }
+    if (spilled.length) return spilled;
+    values.forEach((v, k) => { v.reg = colors[find(k)]; });
+    this.fn.touched = touched;
+    for (const b of this.fn.blocks) b.liveRegs = values.reduce((m, v, k) => b.liveIn[k >> 5] >>> k & 1 ? m | 1 << v.reg : m, 0);
     return spilled;
   }
 
@@ -254,7 +284,7 @@ function spill(fn, groups) {
     const put = i => { i.block = b; b.ins.push(i); return i; };
     for (const i of old) {
       if (again.has(i)) continue;
-      if (i.op !== 'dbg') {
+      if (i.op !== 'dbg' && !(i.slot && i.slot === i.args[1]?.home)) { // leave the store that spills a value alone
         const fresh = new Map();
         i.args = i.args.map(a => {
           if (!again.has(a) && !(a.home && inRegister(i, a))) return a;

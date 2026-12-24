@@ -55,6 +55,8 @@ export function promote(fn) {
     b.values = b.entry = undefined;
     for (const i of b.phis) i.args = i.args.map(val);
     for (const i of b.ins) for (let k = 0; k < i.args.length; k++) i.args[k] = val(i.args[k]);
+    // A pointer to a variable that no longer has an address points nowhere.
+    for (const i of b.ins) if (i.op === 'dbg' && i.args[0]?.op === 'faddr' && pieces.has(i.args[0].sym)) i.args = [];
   }
   fn.slots = fn.slots.filter(s => !pieces.has(s));
 }
@@ -87,7 +89,7 @@ function findPieces(fn) {
 }
 
 /** Source-level name and type of the scalar at an offset in a slot, such as `pos.x` or `v[2]`. */
-export function fieldAt(slot, off) {
+function fieldAt(slot, off) {
   let { name, type } = slot;
   if (!name) return { name: null, type: INT };
   for (; ;) {

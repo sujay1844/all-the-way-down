@@ -41,7 +41,9 @@ class Parser {
     const found = this.tok.t === 'str' ? 'a string' : this.tok.t === 'eof' ? 'the end of the file' : `'${this.tok.v}'`;
     // A missing terminator is best reported just after the token it should have followed.
     const site = prev && t !== 'id' && prev.line !== this.tok.line ? { ...prev, col: prev.col + String(prev.v).length } : this.tok;
-    this.fail(`expected ${what}${where} but found ${found}`, site);
+    const message = `expected ${what}${where} but found ${found}`;
+    if (t !== ';' || site === this.tok) this.fail(message, site);
+    this.error(site, message); // a forgotten semicolon at the end of a line: carry on as if it were there
   }
   /** Run a parse step; after a syntax error skip to a plausible restart point so that later errors are reported too. */
   recover(step, atTopLevel) {
@@ -284,8 +286,8 @@ class Parser {
         if (i < 0) this.fail(`struct ${type.name} has no field '${name.v}'`, name);
         this.expect('=');
       } else if (braced && !fields && this.accept('[')) { i = this.constant(); this.expect(']'); this.expect('='); }
-      if (i >= limit) this.fail(`too many values: ${typeName(type)} holds ${limit}`);
-      if (fields) this.initializer(fields[i].type, off + fields[i].off, place);
+      if (i >= limit) { this.error(this.tok, `too many values: ${typeName(type)} holds ${limit}`); this.initializer(fields ? INT : type.of, 0, () => {}); }
+      else if (fields) this.initializer(fields[i].type, off + fields[i].off, place);
       else this.initializer(type.of, off + i * type.of.size, place);
       len = Math.max(len, i + 1);
       if (!braced && i + 1 >= limit) break;

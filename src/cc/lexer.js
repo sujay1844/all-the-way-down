@@ -29,12 +29,18 @@ function scan(text, file, error) {
     if (!m) {
       const rest = text.slice(at, at + 40);
       push('?', text[at]);
-      error(tokens.pop(), /^\/\*/.test(rest) ? 'this comment is never closed' : /^"/.test(rest) ? 'this string is never closed'
+      error(tokens.pop(), /^"/.test(rest) ? 'this string is never closed'
         : /^[\d.]+\.?\d/.test(rest) ? 'floating-point numbers are not supported' : /^\d/.test(rest) ? 'malformed number' : `unexpected character '${text[at]}'`);
-      at += /^[\d.]\w*|^"[^\n]*|^\/\*[^]*|^./.exec(rest.startsWith('/*') ? text.slice(at) : rest)?.[0].length ?? 1;
+      at += /^\d[\w.]*|^"[^\n]*|^[^]/.exec(rest)[0].length;
       continue;
     }
     const [all, space, newline, word, digits, suffix, string, char, punct] = m;
+    if (punct === '/' && text[at + 1] === '*') {
+      push('?', punct);
+      error(tokens.pop(), 'this comment is never closed');
+      at = text.length;
+      continue;
+    }
     if (word) push(KEYWORDS.has(word) ? word : 'id', word);
     else if (punct) push(punct, punct);
     else if (digits) {

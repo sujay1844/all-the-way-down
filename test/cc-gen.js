@@ -24,7 +24,7 @@ export function generate(seed) {
       const f = pick(STRUCT), base = a.kind === 'structs' ? `${a.name}[${index(a.size, depth)}].` : a.kind === 'struct' ? `${a.name}.` : `${a.name}->`;
       return { text: base + f.name + (f.size ? `[${index(f.size, depth)}]` : ''), type: f.type, writable: a.writable };
     }
-    if (a.kind === 'ptr') return { text: chance(.3) ? `*${a.name}` : `${a.name}[${index(a.size, depth)}]`, type: a.type, writable: a.writable };
+    if (a.kind === 'ptr') return { text: chance(.3) ? `(*${a.name})` : `${a.name}[${index(a.size, depth)}]`, type: a.type, writable: a.writable };
     return { text: a.name, type: a.type, writable: a.writable };
   };
   const place = (depth, writable) => {
@@ -91,7 +91,10 @@ export function generate(seed) {
     }
     if (k < 10) { const p = place(0, true); return line(p.type === 'int' ? `${p.text} = (${p.text} & 0xffffff) + 1;` : chance(.5) ? `${p.text}${pick(['++', '--'])};` : `${pick(['++', '--'])}${p.text};`); }
     if (k < 11) { const f = functions.length && pick(functions); return line(!f ? ';' : f.ret === 'void' ? `${call(f, 1)};` : `${place(0, true).text} = ${call(f, 2)};`); }
-    if (k < 12) return line(`mix(${expr(2)});`);
+    if (k < 12) { // PROBE lines let the test compare a variable's value with the debug information
+      const v = scope.filter(s => s.kind === 'scalar');
+      return line(v.length && chance(.6) ? `PROBE = ${pick(v).name};` : `mix(${expr(2)});`);
+    }
     if (k < 13) { // side effects behind short circuits
       const v = scope.filter(s => s.kind === 'scalar' && s.writable && s.type !== 'int');
       if (!v.length) return line(';');
@@ -204,7 +207,7 @@ export function generate(seed) {
       for (let d = 2 + rnd(chance(.2) ? 16 : 5); d--;) declareLocal();
       if (recursive) line(`if (${params[0].name} > 0) ${f.name}(${[`${params[0].name} - 1`, ...params.slice(1).map(p => p.kind === 'scalar' ? expr(1) : p.name)].join(', ')});`);
       for (let s = 3 + rnd(6); s--;) statement(3);
-      for (const v of scope) if (v.kind === 'scalar') line(`mix(${v.name});`);
+      for (const v of scope) if (v.kind === 'scalar') { line(`PROBE = ${v.name};`); line(`mix(${v.name});`); }
       if (f.ret !== 'void') line(`return ${expr(3)};`);
     }
     if (globals.length !== savedGlobals) throw new Error('generator lost a global');
@@ -241,7 +244,9 @@ int putchar(int);
 static int __mulh(int a, int b) { return (long long)a * b >> 32; }
 static unsigned __mulhu(unsigned a, unsigned b) { return (unsigned long long)a * b >> 32; }
 static void put(int c) { putchar(c); }
+static volatile int PROBE;
 #else
+#define PROBE (*(volatile int *)0x10018)
 #define PUTC (*(volatile int *)0x10014)
 static void put(int c) { PUTC = c; }
 #endif

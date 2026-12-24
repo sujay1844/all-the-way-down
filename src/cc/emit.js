@@ -108,26 +108,38 @@ class Emitter {
     return s.phis.map(p => [this.place(p), this.place(p.args[k])]).filter(([to, from]) => to !== from && to !== -1);
   }
 
+  /**
+   * Moves on the edge from a branch back into a loop would need a block of their own, with an extra jump. Find such an
+   * edge whose moves can just as well be made before the branch because they do not disturb the other way out.
+   */
+  earlyMoves(b) {
+    if (b.end.op !== 'br') return null;
+    return b.succs.find((s, k) => {
+      if (!s.loop || s.preds.length !== 1 || s.phis.length || s.ins.some(i => i.op !== 'dbg' && i.op !== 'jmp')) return false;
+      const moves = this.edgeMoves(s), taken = b.succs[1 - k].liveRegs | b.end.args.reduce((m, a) => m | 1 << a.reg, 0);
+      return moves.length && moves.every(([to]) => typeof to === 'number' && !(taken >>> to & 1));
+    });
+  }
+
   // ---- function
   run() {
-    const { fn } = this;
-    const skipped = b => b !== fn.blocks[0] && b.succs.length === 1 && b.succs[0] !== b && b.ins.every(i => i.op === 'dbg' || i.op === 'jmp') && !this.edgeMoves(b).length;
+    const { fn } = this, early = new Set();
+    for (const b of fn.blocks) { b.early = this.earlyMoves(b); early.add(b.early); }
+    const skipped = b => early.has(b) || b !== fn.blocks[0] && b.succs.length === 1 && b.succs[0] !== b && b.ins.every(i => i.op === 'dbg' || i.op === 'jmp') && !this.edgeMoves(b).length;
     const layout = fn.blocks.filter(b => !skipped(b)), start = new Map();
     const target = b => { for (let n = 0; skipped(b) && n < 1000; n++) b = b.succs[0]; return b; };
 
-    this.events = fn.blocks[0].events = [];
+    for (const b of fn.blocks) b.events = [];
+    this.events = fn.blocks[0].events;
     if (this.frame) this.addSp(SPREG, -this.frame);
     this.saved.forEach((r, k) => this.access('sw', r, SPREG, this.saveArea + 4 * k, true));
     fn.params.forEach((p, k) => this.note(A0 + k, p));
     this.moves(fn.params.map((p, k) => [this.place(p), A0 + k]));
     for (const p of fn.params) if (this.place(p) !== -1) this.note(this.place(p), p);
 
-    for (const b of fn.blocks) if (!layout.includes(b)) { b.events = []; }
     layout.forEach((b, k) => {
       start.set(b, this.code.length);
-      this.events = b.events ??= [];
-      if (k) b.events = this.events = [];
-      if (!k) b.start = 0;
+      this.events = b.events;
       this.block(b, layout[k + 1], target);
     });
     for (const i of this.code) if (i.to) { i.target = start.get(i.to); i.to = undefined; }
@@ -155,6 +167,7 @@ class Emitter {
         return this.put('jal', 0, 0, 0, 0, { to });
       }
       case 'br': {
+        if (b.early) this.moves(this.edgeMoves(b.early));
         const [yes, no] = b.succs.map(target);
         if (yes === next) return this.put(BRANCH[INVERSE[i.cc]], 0, x.reg, y.reg, 0, { to: no });
         this.put(BRANCH[i.cc], 0, x.reg, y.reg, 0, { to: yes });

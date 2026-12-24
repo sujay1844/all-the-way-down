@@ -52,7 +52,7 @@ export function mayAlias(a, b) {
 }
 
 /** Effects of calling a function on memory: which globals it may store to, and whether it stores through other pointers. */
-export const UNKNOWN_EFFECTS = { stores: new Set(), anywhere: true, pure: false };
+const UNKNOWN_EFFECTS = { stores: new Set(), anywhere: true, pure: false };
 
 export function summarize(fn) {
   const effects = { stores: new Set(), anywhere: false };

@@ -6,7 +6,7 @@ import { range } from './range.js';
 import { callClobbers, isConstant, mayAlias, refOf } from './alias.js';
 
 const isConst = v => v.op === 'const';
-const small = n => n >= -2048 && n < 2048;
+export const small = n => n >= -2048 && n < 2048;
 const isBool = v => { const [lo, hi] = range(v, 2); return lo >= 0 && hi <= 1; };
 const log2 = n => n > 0 && (n & n - 1) === 0 ? 31 - Math.clz32(n) : n === MIN ? 31 : -1;
 const MIN = -0x80000000;
@@ -25,8 +25,15 @@ export class ValueNumbering {
   constructor(fn) { this.fn = fn; this.table = new Map(); this.changed = false; }
 
   run() {
-    const rpo = analyse(this.fn);
-    for (const b of rpo) {
+    const { fn } = this, reached = new Set([fn.blocks[0]]);
+    for (const b of analyse(fn)) {
+      // Folding a branch may have cut off this block; a loop without an entry must not feed on its own values.
+      if (!reached.has(b) && !b.preds.some(p => reached.has(p))) {
+        for (const s of [...b.succs]) unlink(b, s);
+        fn.blocks.splice(fn.blocks.indexOf(b), 1);
+        continue;
+      }
+      reached.add(b);
       this.block = b;
       this.memory = this.memoryAtEntry(b);
       for (const phi of b.phis) this.phi(phi);
@@ -36,7 +43,7 @@ export class ValueNumbering {
       for (const i of old) this.visit(i);
       b.memory = this.memory;
     }
-    for (const b of rpo) {
+    for (const b of fn.blocks) {
       b.memory = null;
       for (const i of b.phis) i.args = i.args.map(val);
       for (const i of b.ins) for (let k = 0; k < i.args.length; k++) i.args[k] = val(i.args[k]);
@@ -135,12 +142,12 @@ export class ValueNumbering {
         if (c === 0) return a;
         if (isC(b) && a.op === 'gaddr') return gaddr(a.sym, a.imm + c);
         if (isC(b) && a.op === 'faddr') return faddr(a.sym, a.imm + c);
-        // Constants drift outwards, where they fold into load and store offsets.
-        if (a.op === 'add' && isC(inner)) {
+        // Small constants drift outwards, where they fold into load and store offsets.
+        if (a.op === 'add' && isC(inner) && (c !== null || small(inner.imm))) {
           return c !== null ? this.make('add', a.args[0], constant(inner.imm + c), nsw && a.nsw && inner.imm > 0 === c > 0)
             : this.make('add', this.step('add', a.args[0], b), inner);
         }
-        if (b.op === 'add' && isC(b.args[1])) return this.make('add', this.step('add', a, b.args[0]), b.args[1]);
+        if (b.op === 'add' && isC(b.args[1]) && small(b.args[1].imm)) return this.make('add', this.step('add', a, b.args[0]), b.args[1]);
         if (b.op === 'sub' && b.args[1] === a) return b.args[0];
         if (a.op === 'sub' && inner === b) return a.args[0];
         if (b.op === 'sub' && isC(b.args[0]) && !b.args[0].imm) return this.make('sub', a, b.args[1]);
@@ -149,8 +156,8 @@ export class ValueNumbering {
       case 'sub':
         if (a === b) return constant(0);
         if (c !== null) return this.make('add', a, constant(-c), nsw && c !== MIN);
-        if (a.op === 'add' && isC(inner)) return this.make('add', this.step('sub', a.args[0], b), inner);
-        if (b.op === 'add' && isC(b.args[1])) return this.make('add', this.step('sub', a, b.args[0]), constant(-b.args[1].imm));
+        if (a.op === 'add' && isC(inner) && small(inner.imm)) return this.make('add', this.step('sub', a.args[0], b), inner);
+        if (b.op === 'add' && isC(b.args[1]) && small(b.args[1].imm)) return this.make('add', this.step('sub', a, b.args[0]), constant(-b.args[1].imm));
         if (a.op === 'add' && inner === b) return a.args[0];
         if (a.op === 'add' && a.args[0] === b) return inner;
         if (b.op === 'sub' && isC(b.args[0]) && !b.args[0].imm) return this.make('add', a, b.args[1]);
@@ -234,7 +241,7 @@ export class ValueNumbering {
     const [lo, hi] = range(a), [blo, bhi] = range(b), signed = op === 'div' || op === 'rem';
     if (signed && lo >= 0 && blo > 0) return this.make(op + 'u', a, b);
     if (op === 'rem' || op === 'remu') {
-      const div = signed ? 'div' : 'divu', k = c === null || c === MIN ? -1 : log2(Math.abs(c));
+      const div = signed ? 'div' : 'divu', k = c === null || signed && c === MIN ? -1 : log2(signed ? Math.abs(c) : c);
       if (!signed && k >= 0) return this.make('and', a, constant(c - 1));
       const r = this.make('sub', a, k > 0 ? this.step('sll', this.step('sra', this.bias(a, k), k), k) : this.step('mul', this.step(div, a, b), b));
       if (r.op === 'sub' && blo > 0) r.range = signed ? [lo >= 0 ? 0 : 1 - bhi, bhi - 1] : [0, bhi - 1];

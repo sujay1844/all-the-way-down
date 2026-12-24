@@ -1,11 +1,13 @@
 // Rewrite the IR so that every instruction has a direct RV32 form: immediates are folded where they fit and otherwise
 // loaded into a register, addresses are split into a base register and a 12-bit offset, division becomes a call.
 // Afterwards an instruction with one argument where the operation needs two uses `imm` as the second.
-import { Ins, analyse, constant, dominates, isLeaf, isPure } from './ir.js';
+import { Ins, analyse, constant, dominates, isPure } from './ir.js';
 import { removeDead } from './opt.js';
 
 const fixed = reg => Object.assign(new Ins('reg'), { reg, id: -1 - reg });
-export const ZERO = fixed(0), SP = fixed(2), GP = fixed(3);
+const ZERO = fixed(0);
+export const SP = fixed(2);
+const GP = fixed(3);
 
 /** gp holds this fixed address, which puts everything in 0x800-0x17FF one instruction away; x0 covers 0-0x7FF. */
 export const GP_VALUE = 0x1000;
@@ -117,5 +119,3 @@ export function dedupe(fn) {
     for (const i of b.ins) if (i.op === 'dbg') i.args = i.args.map(now);
   }
 }
-
-export const isMaterialized = v => !isLeaf(v) && v.op !== 'reg';

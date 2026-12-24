@@ -1,6 +1,7 @@
 // Loop optimisations: reassociation of address sums, loop-invariant code motion, and strength reduction of induction variables.
 import { Ins, analyse, constant, dominates, isLeaf, isPure, preheader, val } from './ir.js';
 import { rootOf, mayAlias, callClobbers, isConstant, refOf } from './alias.js';
+import { small } from './opt.js';
 import { range } from './range.js';
 
 const isConst = v => v.op === 'const';
@@ -37,7 +38,7 @@ export function reassociate(fn) {
         terms.push({ v, shift });
       };
       collect(i, 0);
-      const rank = t => isConst(t.v) ? 99 : depthOf(t.v), ranks = terms.map(rank);
+      const rank = t => isConst(t.v) && small(t.v.imm) ? 99 : depthOf(t.v), ranks = terms.map(rank);
       if (terms.length < 3 || Math.min(...ranks) === Math.max(...ranks)) { out.push(i); continue; }
       const sorted = terms.map((t, k) => ({ ...t, r: ranks[k], k })).sort((x, y) => x.r - y.r || x.k - y.k);
       if (sorted.every((t, k) => t.k === k) && i.args[0].op === 'add') { out.push(i); continue; }
@@ -75,6 +76,32 @@ export function hoist(fn, moveLoads = true) {
       pre.ins.splice(pre.ins.length - 1, 0, i);
     }
     b.ins = kept;
+  }
+}
+
+/**
+ * `while (n--)` tests the old value of n, which then has to live alongside the new one. Start such a counter one step
+ * earlier and step it at the top of the loop instead, so that a single register serves both.
+ */
+export function shiftCounters(fn) {
+  analyse(fn);
+  const uses = countUses(fn);
+  for (const loop of fn.loops) {
+    if (loop.latches.length !== 1) continue;
+    const { header } = loop, latch = loop.latches[0], back = header.preds.indexOf(latch);
+    for (const iv of header.phis) {
+      const next = iv.args[back];
+      if (header.preds.length !== 2 || next.op !== 'add' || next.args[0] !== iv || !isConst(next.args[1]) || uses.get(next) !== 1 || !latch.end.args.includes(iv)) continue;
+      const pre = preheader(fn, loop), start = Object.assign(new Ins('sub', [iv.args[1 - back], next.args[1]], next.pos), { block: pre });
+      pre.ins.splice(pre.ins.length - 1, 0, start);
+      for (const b of fn.blocks) for (const list of [b.phis, b.ins]) for (const i of list) if (i !== next) i.args = i.args.map(a => a === iv ? next : a);
+      iv.args[1 - back] = start;
+      iv.args[back] = next;
+      next.nsw = false;
+      next.block.ins.splice(next.block.ins.indexOf(next), 1);
+      next.block = header;
+      header.ins.unshift(next);
+    }
   }
 }
 
@@ -173,7 +200,6 @@ function exitTest(loop, next, init, step, uses) {
 function guarded(loop, cc, init, n) {
   let b = loop.pre ?? loop.header.preds.find(p => !loop.blocks.has(p));
   for (let k = 0; k < 6 && b; k++) {
-    const test = b.end;
     if (b.preds.length !== 1) return false;
     const p = b.preds[0], e = p.end;
     if (e.op === 'br' && e.args[0] === init && e.args[1] === n && (p.succs[0] === b ? e.cc : { lt: 'ge', ge: 'lt', ltu: 'geu', geu: 'ltu' }[e.cc]) === cc) return true;
