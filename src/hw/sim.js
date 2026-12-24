@@ -1,4 +1,4 @@
-// Compiles the NAND netlist to WebAssembly. Nothing is skipped or abstracted: every gate is evaluated on
+// Compiles the NAND netlist to WebAssembly. Every logic gate is evaluated on
 // every clock. The speed comes from bit-parallelism: up to 32 gates created by one word-wide operation
 // are evaluated by one 32-bit `and` followed by an `xor`.
 import { RAM_SIZE, TICK } from '../iss.js';
