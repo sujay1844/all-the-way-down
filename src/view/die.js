@@ -7,6 +7,8 @@ const COMMON = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D;
 uniform vec2 uCam, uView; uniform float uZ; uniform sampler2D uLight; uniform int uPick;
 vec2 light(int net) { return texelFetch(uLight, ivec2(net & 255, net >> 8), 0).rg; }
+float held(int net) { return texelFetch(uLight, ivec2(net & 255, net >> 8), 0).b; }
+const vec3 HELD = vec3(1.0, 0.22, 0.12);
 vec4 clip(vec2 p) { vec2 q = (p - uCam) * uZ / uView * 2.0; return vec4(q.x, -q.y, 0, 1); }
 `;
 const HOT = 'vec3(1.0, 0.97, 0.88)';
@@ -25,6 +27,7 @@ void main() {
   c = mix(c, ${HOT}, s.g * 0.75);
   float a = uAlpha * mix(0.5, 1.0, max(lit, s.g));
   if (uPick >= 0) { if (net == uPick) { c = ${HOT}; a = 1.0; cover = 1.0; } else a *= 0.35; }
+  if (held(net) > 0.5) { c = HELD; a = 1.0; cover = 1.0; }
   vColor = vec4(c, a * cover);
   gl_Position = clip(p);
 }`;
@@ -39,7 +42,7 @@ void main() {
   vec2 s = light(int(aCell.w));
   // Idle NANDs mostly output 1, so level alone would make resting silicon bright: activity leads
   vec3 c = aTint.rgb * (0.17 + 0.22 * s.r + 0.70 * s.g) + ${HOT} * s.g * 0.38;
-  vColor = vec4(c, uAlpha);
+  vColor = vec4(mix(c, HELD, held(int(aCell.w))), uAlpha);
   gl_Position = clip(aCell.xy + vec2(0.15, 0.5) + corner * vec2(3.7, 7.0));
 }`;
 
@@ -87,6 +90,7 @@ void main() {
   else c = mix(c, ${HOT}, s.g * 0.6 * float(role > 1 && role < 5));
   int net = role == 2 ? int(aNets.x) : role == 3 ? int(aNets.y) : role == 4 ? int(aNets.z) : -1;
   if (uPick >= 0 && !isChannel) c = net == uPick ? ${HOT} : c * 0.45;
+  if (net >= 0 && !isChannel) c = mix(c, HELD, held(net) * 0.8);
   vColor = vec4(c, alpha); vAt = p;
   gl_Position = clip(aCell.xy + p);
 }`;

@@ -8,11 +8,11 @@ const STEPS = [
   { speed: 'full', view: ({ cam }) => { const a = byteRect(0xb000), b = byteRect(0xfaff); return cam.fit({ x: MEM.x, y: a.y, w: MEM.w, h: b.y + b.h - a.y }, 0.9); }, title: 'The screen is memory', body: 'There is the game again. A program draws by writing bytes here, and the screen shows whatever they hold. Red flashes are bytes being written.' },
   { speed: 'step', view: 'cpu', title: 'Five instructions a second', body: 'Now 400,000 times slower. Each step is one instruction: read it, decode it, fetch two registers, compute, put the result back. Registers in yellow have just changed.' },
   { speed: 'gates', view: 'cpu', title: 'One gate at a time', body: 'About ten million times slower than life. The clock ticks, a few registers change, and the change ripples outwards gate by gate until everything settles. Then the clock ticks again.' },
-  { speed: 'gates', view: app => app.cam.fit(area(app, 'alu/adder'), 0.9), title: 'Adding', body: 'This patch adds two numbers. A machine that can add, compare and choose what to do next can compute anything. The rest is arrangement.' },
+  { speed: 'gates', view: app => app.cam.fit(area(app, 'alu/adder'), 0.9), title: 'Adding', body: 'This patch adds two numbers. A machine that can add, compare and choose what to do next can compute anything. The workbench, below, lets you give it numbers of your own.' },
   { speed: 'gates', view: 'wires', title: 'Wires', body: 'Four layers of metal, placed and routed by programs written for this page. Reading the shapes back gives exactly the circuit that was meant.' },
-  { speed: 'gates', view: 'gate', title: 'One shape', body: 'Every gate is the same: a NAND. The output is 0 only when both inputs are 1. The latches, the adder, the multiplier and the decoder are all copies of this.' },
+  { speed: 'gates', view: 'gate', title: 'One shape', body: 'Every gate is the same: a NAND. The output is 0 only when both inputs are 1. Click A or B to flip it. The latches, the adder, the multiplier and the decoder are all copies of this.' },
   { speed: 'gates', view: 'transistor', title: 'Four switches', body: 'A NAND is four transistors: red lines crossing green and orange silicon. Where a crossing glows, the switch is closed. This is the bottom.' },
-  { speed: 'full', view: 'console', title: 'And back up', body: 'That is all there is between a game and four switches. Play it. Then pick "Why this pixel?" and click the screen, or open the source and change something.' },
+  { speed: 'full', view: 'console', title: 'And back up', body: 'That is all there is between a game and four switches. Play it. Go back in and break a wire. Pick "Why this pixel?" and click the screen, or open the source and change something.' },
 ];
 
 export class Tour {

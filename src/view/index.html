@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>All the way down</title>
-<meta name="claude:search" content="A playable hand-held game console you can zoom into without end: from the game on its screen, through memory and the processor die, to a single NAND gate and its four transistors, all simulated live. Play the games, slow time to one gate at a time, rewind, ask why a pixel is lit, and edit the source. An explorable computer, like Powers of Ten for a chip.">
+<meta name="claude:search" content="A playable hand-held game console you can zoom into without end: from the game on its screen, through memory and the processor die, to a single NAND gate and its four transistors, all simulated live. Play the games, slow time to one gate at a time, rewind, ask why a pixel is lit, feed the processor your own numbers, break its wires and watch the game go wrong, and edit the source. An explorable computer, like Powers of Ten for a chip.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=JetBrains+Mono:wght@500;700&display=swap">
@@ -14,7 +14,8 @@
   <canvas id="back"></canvas><canvas id="chip"></canvas><canvas id="front" tabindex="0" aria-label="The console. Arrow keys play, scroll to zoom, drag to move."></canvas>
 </main>
 <nav id="ladder" aria-label="Zoom levels"></nav>
-<section id="caption" aria-live="polite"><h1></h1><p></p></section>
+<section id="caption"><div aria-live="polite"><h1></h1><p></p></div><div id="acts" hidden></div><div id="repairs" hidden></div></section>
+<button id="mini" type="button" aria-label="The game, live. Go to the screen" hidden><canvas width="160" height="120"></canvas></button>
 <div id="now" hidden><code id="now-c"></code><p><span id="now-place"></span><code id="now-asm"></code><span id="now-delay"></span></p></div>
 <aside id="panel" hidden><header><h2 id="panel-title"></h2><button id="panel-close" type="button">Close</button></header><div id="panel-body"></div></aside>
 <div id="touch" hidden></div>
@@ -22,7 +23,7 @@
   <div id="speeds" role="group" aria-label="Clock speed"></div>
   <label id="time"><span id="when">Live</span><input id="timeline" type="range" min="0" max="1000" value="1000" aria-label="Go back in time"></label>
   <div id="tools">
-    <button id="tour" type="button">Take the tour</button><button id="why" type="button">Why this pixel?</button><button id="source" type="button">Source</button>
+    <button id="tour" type="button">Take the tour</button><button id="why" type="button">Why this pixel?</button><button id="bench" type="button">Workbench</button><button id="source" type="button">Source</button>
   </div>
 </footer>
 <div id="boot"><p>Wiring up the chip</p></div>

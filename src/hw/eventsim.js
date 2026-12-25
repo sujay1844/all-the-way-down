@@ -4,6 +4,7 @@ export class EventSim {
   constructor({ nets, a, b, out }) {
     this.a = Int32Array.from(a); this.b = Int32Array.from(b); this.out = Int32Array.from(out);
     this.value = new Uint8Array(nets);
+    this.held = new Int8Array(nets).fill(-1); // damage: level a wire is stuck at, or -1
     const count = new Int32Array(nets + 1);
     const each = f => { for (let g = 0; g < a.length; g++) { f(a[g], g); if (b[g] !== a[g]) f(b[g], g); } };
     each(net => count[net + 1]++);
@@ -23,7 +24,13 @@ export class EventSim {
       if (!this.queued[g]) { this.queued[g] = 1; this.now.push(g); }
     }
   }
-  set(net, v) { if (this.value[net] !== v) { this.value[net] = v; this.touch(net); } }
+  set(net, v) { if (this.held[net] < 0 && this.value[net] !== v) { this.value[net] = v; this.touch(net); } }
+  hold(net, v) { this.held[net] = -1; this.set(net, v); this.held[net] = v; }
+  release(net) {
+    this.held[net] = -1;
+    const g = this.driver[net];
+    if (g >= 0 && !this.queued[g]) { this.queued[g] = 1; this.now.push(g); }
+  }
   setWord(bits, word) { bits.forEach((net, i) => net > 1 && this.set(net, (word >>> i) & 1)); }
   word(bits) { return bits.reduce((w, net, i) => w | ((net > 1 ? this.value[net] : net) << i), 0); }
   // Power-up. With perfectly equal gates every latch would oscillate for ever (both halves switch in
@@ -35,11 +42,11 @@ export class EventSim {
   }
   // One gate delay. Returns the nets that changed.
   step() {
-    const { a, b, out, value, queued } = this, gates = this.now, changed = [];
+    const { a, b, out, value, queued, held } = this, gates = this.now, changed = [];
     this.now = [];
     for (const g of gates) {
       queued[g] = 0;
-      if ((value[a[g]] & value[b[g]]) === value[out[g]]) changed.push(out[g]);
+      if ((value[a[g]] & value[b[g]]) === value[out[g]] && held[out[g]] < 0) changed.push(out[g]);
     }
     for (const net of changed) value[net] ^= 1;
     for (const net of changed) this.touch(net);

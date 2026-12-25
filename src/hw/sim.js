@@ -130,7 +130,7 @@ export function compileNetlist(net) {
   for (const r of regs) place(r.q, stateLocal.get(r));
   place(pins.rst.bits, L.rst);
 
-  settle([...regs.flatMap(r => r.q), ...pins.rst.bits]);
+  settle([0, 1, ...regs.flatMap(r => r.q), ...pins.rst.bits]);
   drain();
   exact(pins.iaddr.bits); num(RAM_SIZE - 4); emit(op.and, op.load, 2, 0); set(L.instr);
   place(pins.idata.bits, L.instr);
@@ -174,6 +174,7 @@ export function compileNetlist(net) {
   // Next state is computed for every register before any is overwritten
   for (const r of regs) {
     if (r.en[0] === 1) exact(r.d);
+    else if (r.en[0] === 0) get(stateLocal.get(r));
     else {
       const { l, p } = where[r.en[0]];
       exact(r.d); get(stateLocal.get(r));
@@ -194,8 +195,8 @@ export function compileNetlist(net) {
   const body = [1, ...uleb(locals - 1), I32];
   const size = body.length + code.length;
   const head = [0, 97, 115, 109, 1, 0, 0, 0,
-    ...section(1, [1, 0x60, 1, I32, 1, I32]), ...section(3, [1, 0]), ...section(5, [1, 0, 2]),
-    ...section(7, [2, ...str('mem'), 2, 0, ...str('run'), 0, 0])];
+    ...section(1, [1, 0x60, 1, I32, 1, I32]), ...section(2, [1, ...str('board'), ...str('mem'), 2, 0, 2]), ...section(3, [1, 0]),
+    ...section(7, [1, ...str('run'), 0, 0])];
   const sized = uleb(size);
   const all = [head, [10, ...uleb(1 + sized.length + size), 1, ...sized], body, code];
   const bytes = new Uint8Array(all.reduce((t, x) => t + x.length, 0));
@@ -205,21 +206,25 @@ export function compileNetlist(net) {
 
 export class Machine {
   static async create(wasm, image) {
-    const { instance } = await WebAssembly.instantiate(wasm);
-    const m = new Machine();
-    m.exports = instance.exports;
-    m.ram = new Uint8Array(m.exports.mem.buffer, 0, RAM_SIZE);
-    m.words = new Int32Array(m.exports.mem.buffer, 0, RAM_SIZE / 4);
-    m.state = new Int32Array(m.exports.mem.buffer, STATE, 512);
+    const m = new Machine(), { buffer } = m.mem = new WebAssembly.Memory({ initial: 2 });
+    m.chip = await m.build(wasm);
+    m.ram = new Uint8Array(buffer, 0, RAM_SIZE);
+    m.words = new Int32Array(buffer, 0, RAM_SIZE / 4);
+    m.state = new Int32Array(buffer, STATE, 512);
     m.reset(image);
     return m;
+  }
+  // A chip that can be swapped in without disturbing memory or registers. `holds`: its damage, wire -> level
+  async build(wasm, holds = new Map()) {
+    const { instance } = await WebAssembly.instantiate(wasm, { board: { mem: this.mem } });
+    return { run: instance.exports.run, holds };
   }
   reset(image) {
     this.ram.fill(0);
     this.ram.set(image);
     this.state.fill(0);
   }
-  run(clocks) { return this.exports.run(clocks); }
+  run(clocks) { return this.chip.run(clocks); }
   get pc() { return this.state[S.PC]; }
   get cycle() { return this.state[S.CYCLE] >>> 0; }
   get halted() { return this.state[S.HALT] !== 0; }
@@ -232,7 +237,9 @@ export class Machine {
     const m = a & ~3;
     return m === 0x10000 ? this.keys : m === 0x10004 ? (this.cycle / TICK) | 0 : m === 0x10008 ? this.cycle | 0 : 0;
   }
+  // Instruction fetch sees only RAM, repeated through the address space
+  fetch(pc) { return this.words[(pc & (RAM_SIZE - 1)) >>> 2]; }
   x(i) { return this.state[S.X + i]; }
-  save() { return { ram: this.ram.slice(), state: this.state.slice() }; }
-  restore(s) { this.ram.set(s.ram); this.state.set(s.state); }
+  save() { return { ram: this.ram.slice(), state: this.state.slice(), chip: this.chip }; }
+  restore(s) { this.ram.set(s.ram); this.state.set(s.state); this.chip = s.chip; }
 }

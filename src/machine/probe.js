@@ -5,6 +5,8 @@ import { S } from '../hw/sim.js';
 export class Probe {
   constructor(phys, regs) {
     this.value = new Uint8Array(phys.nets);
+    this.value[1] = 1;
+    this.stuck = new Int8Array(phys.nets).fill(-1);
     this.regs = regs.map(r => ({ pc: r.name === 'pc', slot: r.name === 'pc' ? S.PC : S.X + +r.name.slice(1), bits: Int32Array.from(r.q) }));
     this.pins = Object.fromEntries(Object.entries(phys.pins).map(([k, p]) => [k, Int32Array.from(p.bits)]));
 
@@ -44,10 +46,20 @@ export class Probe {
       return program.length;
     };
     this.cuts = [settle([...held.flat(), ...phys.pins.rst.bits, ...phys.pins.clk.bits]), settle(phys.pins.idata.bits), settle(phys.pins.drdata.bits)];
-    this.program = Int32Array.from(program);
+    this.sound = Int32Array.from(program);
+    this.program = this.sound.slice();
     if (waiting.some(w => w > 0)) throw new Error('unordered gates');
   }
-  put(bits, word) { for (let i = 0; i < bits.length; i++) this.value[bits[i]] = (word >>> i) & 1; }
+  // Take on damage: whatever drives a held wire now computes a constant
+  damage(holds) {
+    this.stuck.fill(-1);
+    for (const [net, v] of holds) this.stuck[net] = v;
+    const { sound, program: p, stuck } = this;
+    p.set(sound);
+    for (let i = 2; i < p.length; i += 3) if (stuck[p[i]] >= 0) p[i - 1] = p[i - 2] = 1 ^ stuck[p[i]];
+  }
+  partner(q) { return this.held[this.held.indexOf(q) + 1]; } // the opposite output of a register's latch
+  put(bits, word) { for (let i = 0; i < bits.length; i++) this.value[bits[i]] = this.stuck[bits[i]] >= 0 ? this.stuck[bits[i]] : (word >>> i) & 1; }
   word(bits) { let w = 0; for (let i = 0; i < bits.length; i++) w |= (bits[i] > 1 ? this.value[bits[i]] : bits[i]) << i; return w; }
   part(from, to) {
     const { program: p, value: v } = this;
@@ -58,7 +70,7 @@ export class Probe {
     for (const r of regs) this.put(r.bits, r.pc ? state[r.slot] >>> 2 : state[r.slot]);
     for (let i = 0; i < held.length; i += 2) value[held[i + 1]] = 1 ^ value[held[i]];
     this.part(0, cuts[0]);
-    this.instruction = machine.load(this.word(pins.iaddr));
+    this.instruction = machine.fetch(this.word(pins.iaddr));
     this.put(pins.idata, this.instruction);
     this.part(cuts[0], cuts[1]);
     this.address = this.word(pins.daddr);

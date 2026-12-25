@@ -1,6 +1,7 @@
 // Drives the machine in (scaled) real time, remembers enough to go back, and keeps the light levels of
 // every wire and memory byte up to date for the viewer.
 import { TICK, RAM_SIZE } from '../iss.js';
+import { S } from '../hw/sim.js';
 import { EventSim } from '../hw/eventsim.js';
 import { Probe } from './probe.js';
 
@@ -32,7 +33,10 @@ export class Runner {
   }
   reset(image = this.image) {
     this.image = image;
-    this.machine.reset(image);
+    const { machine } = this;
+    machine.reset(image);
+    if (machine.chip.holds.size) machine.chip = { ...machine.chip, sound: { ...machine.save(), chip: machine.chip.sound.chip } };
+    this.imprint();
     this.debt = 0;
     this.keyLog = [{ cycle: 0, keys: 0 }];
     this.snaps = [{ cycle: 0, ...this.machine.save() }];
@@ -50,7 +54,7 @@ export class Runner {
     if (id !== 'gates') { if (this.gate) this.gate = null; } else this.startGates();
   }
   setKeys(keys) {
-    if (keys === this.machine.keys) return;
+    if (keys === this.machine.keys || this.bench) return;
     this.forgetFuture();
     this.machine.keys = keys;
     this.keyLog.push({ cycle: this.cycle, keys });
@@ -62,13 +66,85 @@ export class Runner {
     this.snaps = this.snaps.filter(s => s.cycle <= this.cycle);
     this.end = this.cycle;
   }
-  // Run while stopping at snapshot points and recorded key changes
+  // Something outside the program changed the machine: remember it, so that replaying passes through it
+  mark() {
+    this.forgetFuture();
+    this.snaps = this.snaps.filter(s => s.cycle < this.cycle);
+    this.snaps.push({ cycle: this.cycle, edit: true, ...this.machine.save() });
+    this.keyLog.push({ cycle: this.cycle, keys: this.machine.keys });
+    this.end = this.cycle;
+    this.showDamage();
+  }
+  // Put in a chip with different damage and carry on from here. It remembers how things were before any damage
+  swap(chip) {
+    const { machine, gate, bench } = this, old = machine.chip;
+    this.forgetFuture();
+    machine.chip = { ...chip, sound: old.holds.size ? old.sound : bench?.saved ?? machine.save() };
+    this.imprint();
+    if (gate) {
+      for (const net of old.holds.keys()) if (!chip.holds.has(net)) gate.sim.release(net);
+      for (const [net, v] of chip.holds) gate.sim.hold(net, v);
+    }
+    bench ? this.showDamage() : this.mark();
+  }
+  // A register bit whose wire is held cannot hold anything else
+  imprint() { for (const { slot, pc, bits } of this.probe.regs) bits.forEach((net, i) => { const v = this.machine.chip.holds.get(net); if (v !== undefined) this.setBit(slot, i + 2 * pc, v); }); }
+  setBit(slot, i, v) { const { state } = this.machine; state[slot] = v ? state[slot] | 1 << i : state[slot] & ~(1 << i); }
+  // Return to the moment before the first damage
+  undo() {
+    this.machine.restore(this.machine.chip.sound);
+    this.mark();
+    if (this.gate) this.startGates();
+  }
+  // Flip one bit of a register, on the chip as well as in the count
+  flip(net) {
+    const r = this.probe.regs.find(r => r.bits.includes(net)), i = r.bits.indexOf(net), v = 1 ^ this.machine.state[r.slot] >>> i + 2 * r.pc & 1;
+    this.forgetFuture();
+    this.setBit(r.slot, i + 2 * r.pc, v);
+    if (this.gate) this.setLatch(net, v);
+    if (!this.bench) this.mark();
+  }
+  // The workbench: the clock stands still while someone else chooses the instruction and the numbers in a0 and a1
+  startBench() {
+    const saved = this.machine.save();
+    this.setSpeed('gates');
+    this.bench = { saved };
+  }
+  feed(instruction, a, b) {
+    const { machine, gate, probe } = this, { state } = machine;
+    machine.words[machine.pc >>> 2 & 0x3fff] = instruction;
+    gate.sim.setWord(this.phys.pins.idata.bits, instruction);
+    [a, b].forEach((word, k) => {
+      const { slot, bits } = probe.regs.find(r => r.slot === S.X + 10 + k);
+      state[slot] = word;
+      bits.forEach((q, i) => this.setLatch(q, word >>> i & 1));
+    });
+    this.imprint();
+    gate.delay = 0;
+  }
+  stopBench() {
+    const { saved } = this.bench, { chip } = this.machine;
+    this.bench = this.gate = null;
+    this.machine.restore({ ...saved, chip });
+    this.imprint();
+    if (chip !== saved.chip) this.mark();
+  }
+  setLatch(q, v) { this.gate.sim.set(q, v); this.gate.sim.set(this.probe.partner(q), 1 ^ v); }
+  showDamage() {
+    const { holds } = this.machine.chip;
+    this.probe.damage(holds);
+    for (let n = 0; n < this.nets; n++) this.light[4 * n + 2] = holds.has(n) ? 255 : 0;
+  }
+  // Run while stopping at snapshot points, changes from outside and recorded key changes
   advance(clocks) {
     const { machine } = this, stop = this.cycle + clocks;
     while (this.cycle < stop && !machine.halted) {
       const at = this.cycle;
       let next = Math.min(stop, (Math.floor(at / SNAP) + 1) * SNAP);
       if (at < this.end) {
+        const edit = this.snaps.find(s => s.edit && s.cycle === at), ahead = this.snaps.find(s => s.edit && s.cycle > at);
+        if (edit) { machine.restore(edit); this.showDamage(); }
+        if (ahead) next = Math.min(next, ahead.cycle);
         const k = this.keyLog.findLast(k => k.cycle <= at);
         machine.keys = k.keys;
         const after = this.keyLog.find(k => k.cycle > at);
@@ -86,6 +162,7 @@ export class Runner {
     cycle = Math.max(this.oldest, Math.min(this.end, Math.round(cycle)));
     const snap = this.snaps.findLast(s => s.cycle <= cycle), end = this.end;
     this.machine.restore(snap);
+    this.showDamage();
     this.gate = null;
     this.advance(cycle - snap.cycle);
     this.end = end;
@@ -98,11 +175,13 @@ export class Runner {
     const sim = new EventSim(this.phys);
     sim.value.set(this.probe.read(this.machine));
     sim.value[1] = 1;
+    for (const [net, v] of this.machine.chip.holds) sim.hold(net, v);
     this.gate = { sim, clk: 0, delay: 0, debt: 0 };
   }
   stepGate() {
     const { gate, machine } = this, { sim } = gate, pins = this.phys.pins;
     if (!sim.now.length) {
+      if (this.bench) return;
       gate.clk ^= 1;
       if (gate.clk) { if (machine.halted) return; this.advance(1); gate.delay = 0; }
       sim.set(pins.clk.bits[0], gate.clk);
@@ -110,7 +189,7 @@ export class Runner {
     const changed = sim.step();
     for (const net of changed) this.heat[net] = 1;
     // memory answers the moment an address changes
-    sim.setWord(pins.idata.bits, machine.load(sim.word(pins.iaddr.bits)));
+    sim.setWord(pins.idata.bits, machine.fetch(sim.word(pins.iaddr.bits)));
     sim.setWord(pins.drdata.bits, machine.load(sim.word(pins.daddr.bits)));
     gate.delay++;
   }

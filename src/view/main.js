@@ -14,6 +14,7 @@ import { cartridge } from './cartridge.js';
 import { describe, LEVELS } from './captions.js';
 import { Tour } from './tour.js';
 import { Panel, pixelRect } from './panel.js';
+import { Tinker } from './tinker.js';
 
 const $ = id => document.getElementById(id);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -42,9 +43,10 @@ async function boot() {
   };
   app.view = name => LEVELS.find(l => l.id === name).view(app);
   app.fly = (to, opts) => app.cam.fly(typeof to === 'string' ? app.view(to) : to, { still: calm, ...opts });
-  app.setSpeed = id => { runner.setSpeed(id); showSpeed(); app.reframe(); };
+  app.setSpeed = id => { if (runner.bench) app.panel.close(); runner.setSpeed(id); showSpeed(); app.reframe(); };
   app.panel = new Panel(app, $);
   app.tour = new Tour(app, $);
+  app.tinker = new Tinker(app);
 
   // ---- layout ----
   const back = $('back').getContext('2d'), front = $('front').getContext('2d');
@@ -77,7 +79,7 @@ async function boot() {
   $('ladder').innerHTML = LEVELS.map(l => `<button type="button" data-id="${l.id}">${l.name}</button>`).join('');
   $('ladder').onclick = e => { const id = e.target.dataset.id; if (id) { app.tour.stop(); app.fly(id); } };
   $('speeds').innerHTML = SPEEDS.map(s => `<button type="button" data-id="${s.id}">${s.label}</button>`).join('');
-  const showSpeed = () => { for (const b of $('speeds').children) b.setAttribute('aria-pressed', b.dataset.id === runner.speed.id); };
+  const showSpeed = app.showSpeed = () => { for (const b of $('speeds').children) b.setAttribute('aria-pressed', b.dataset.id === runner.speed.id); };
   $('speeds').onclick = e => { if (e.target.dataset.id) app.setSpeed(e.target.dataset.id); };
   showSpeed();
   resize(); // only now does the bar have its final height
@@ -93,6 +95,8 @@ async function boot() {
   $('tour').onclick = () => app.tour.start();
   $('why').onclick = () => app.setAim(!app.aim);
   $('source').onclick = () => app.panel.toggle('source');
+  $('bench').onclick = () => { app.tour.stop(); app.panel.toggle('bench'); };
+  $('mini').onclick = () => { app.tour.stop(); app.fly('screen'); };
   app.setAim = (on, stay) => { app.aim = on; if (on) app.panel.close(); $('why').setAttribute('aria-pressed', on); $('front').classList.toggle('aim', on); if (on) { app.tour.stop(); app.fly('screen'); } if (!stay) app.lit = null; };
 
   // ---- playing ----
@@ -163,8 +167,15 @@ async function boot() {
     if (app.aim && inside(SCREEN, x, y)) return app.panel.why(Math.floor((x - SCREEN.x) / PIXEL), Math.floor((y - SCREEN.y) / PIXEL));
     if (!inside(DIE, x, y)) { app.pick = -1; return; }
     const see = DieView.visibility(app.cam.z, 0), layers = see.m5 > 0.3 ? 4 : see.m4 > 0.3 ? 3 : see.m3 > 0.3 ? 2 : see.m2 > 0.3 ? 1 : 0;
+    if (app.cam.z > 26 && chip.gate(x, y) >= 0) { // close up, the inputs of a gate are switches
+      const g = chip.gate(x, y), at = x - chip.gateRect(g).x, net = at < 1.9 ? phys.a[g] : at < 3.1 ? phys.b[g] : phys.out[g];
+      if (at < 3.1) app.tinker.toggle(net);
+      app.pick = at >= 3.1 && net === app.pick ? -1 : net;
+      return;
+    }
     const wire = app.cam.z > 1.5 ? chip.wire(x, y, 1.5 / app.cam.z, layers) : -1, g = chip.gate(x, y);
-    app.pick = wire >= 0 && wire !== app.pick ? wire : g >= 0 && app.cam.z > 1.5 && phys.out[g] !== app.pick ? phys.out[g] : -1;
+    const hit = app.tinker.wire(wire >= 0 ? wire : g >= 0 && app.cam.z > 0.5 ? phys.out[g] : -1);
+    app.pick = hit === app.pick ? -1 : hit;
   };
 
   // ---- touch buttons ----
@@ -181,7 +192,7 @@ async function boot() {
   // ---- what is running, when it is slow enough to read ----
   let shownPc = -1;
   const showNow = () => {
-    const on = READABLE.has(runner.speed.id), pc = machine.pc;
+    const on = READABLE.has(runner.speed.id) && !runner.bench, pc = machine.pc;
     $('now').hidden = !on;
     if (!on) { shownPc = -1; return; }
     const place = cartridge.at(pc);
@@ -194,6 +205,16 @@ async function boot() {
     }
     $('now-delay').textContent = runner.gate ? `${runner.gate.delay} gate delays into this clock` : `clock ${machine.cycle.toLocaleString('en-US')}`;
   };
+
+  // ---- things to do with what is in view ----
+  const offer = (box, list, note = '') => {
+    const key = note + list.map(o => o[0]).join() + app.pick;
+    if (box.dataset.key === key) return;
+    box.dataset.key = key;
+    box.hidden = !list.length;
+    box.replaceChildren(note, ...list.map(([textContent, onclick]) => Object.assign(document.createElement('button'), { type: 'button', textContent, onclick })));
+  };
+  const mini = $('mini').firstElementChild.getContext('2d');
 
   // ---- each frame ----
   const palette = new DataView(machine.ram.buffer, PAL, 1024);
@@ -228,6 +249,12 @@ async function boot() {
     const level = LEVELS.findLast(l => app.cam.z >= l.from(app)) ?? LEVELS[0];
     for (const b of $('ladder').children) b.setAttribute('aria-current', b.dataset.id === (about.level ?? level.id));
     if (document.activeElement !== $('timeline') || !resume) $('timeline').value = runner.end > runner.oldest ? 1000 * (runner.cycle - runner.oldest) / (runner.end - runner.oldest) : 1000;
+    offer($('acts'), app.tinker.offers(about.level ?? level.id));
+    const held = machine.chip.holds.size;
+    offer($('repairs'), app.tinker.repairs(), held ? `${held} wire${held > 1 ? 's' : ''} held` : '');
+    $('mini').hidden = app.cam.w <= 1000 || !$('panel').hidden || app.cam.z < app.view('cpu').z * 0.8;
+    if (!$('mini').hidden) mini.drawImage(canvas, 0, 0);
+    if (runner.bench) app.panel.tool.frame();
     const behind = (runner.end - runner.cycle) / FULL;
     $('when').textContent = runner.halted ? 'Halted' : behind > 0.02 ? `${behind.toFixed(1)} s ago` : runner.speed.id === 'pause' ? 'Paused' : 'Live';
     requestAnimationFrame(frame);

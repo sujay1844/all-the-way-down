@@ -18,7 +18,7 @@ export const LEVELS = [
 ];
 
 const BLOCKS = {
-  registers: ['Registers', 'Thirty-one numbers of 32 bits, one per row, the lowest bit on the right. Each bit is held by four NAND gates wired in a loop. Beside each row is what it holds right now.'],
+  registers: ['Registers', 'Thirty-one numbers of 32 bits, one per row, the lowest bit on the right. Each bit is held by four NAND gates wired in a loop. Beside each row is what it holds right now. Click a bit to change it.'],
   multiplier: ['Multiplier', 'Long multiplication in hardware: 32 rows of adders, one for each bit. Each row finishes one digit of the answer and hands the rest down.'],
   pc: ['Program counter', 'Holds the address of the current instruction. Most of the time it just adds four. When a branch is taken it jumps.'],
   decode: ['Decoder', 'Looks at the seven lowest bits of the instruction and raises the control wires that tell the rest of the chip what to do.'],
@@ -37,7 +37,7 @@ export function describe(app) {
   if (pick >= 0) {
     const g = gateOf(app, pick), users = phys.a.reduce((n, a, i) => n + (a === pick || phys.b[i] === pick), 0), v = runner.light[4 * pick];
     const name = phys.names.get(pick), where = g >= 0 ? (BLOCKS[family(phys.blocks[phys.block[g]])] ?? ['the chip'])[0].toLowerCase() : 'outside the chip';
-    return { title: name ? `Wire: ${name}` : `Wire ${pick}`, body: `Driven from ${where}, read by ${users} gate input${users === 1 ? '' : 's'}. Now ${v > 250 ? '1' : v < 5 ? '0' : 'changing'}. Click it again to let go.` };
+    return { title: name ? `Wire: ${name}` : `Wire ${pick}`, body: `Driven from ${where}, read by ${users} gate input${users === 1 ? '' : 's'}. ${app.machine.chip.holds.has(pick) ? `Held at ${app.machine.chip.holds.get(pick)}, whatever its gate says.` : `Now ${v > 250 ? '1' : v < 5 ? '0' : 'changing'}.`}${app.tinker.holdable(pick) ? '' : ' It is part of the clock or the inside of a latch, which cannot be held here.'}` };
   }
   if (inside(SCREEN, x, y) && z * PIXEL > 30) return { title: 'A pixel', body: 'Red, green and blue strips. Their brightness comes from one byte of memory, looked up in a table of 256 colours.', level: 'screen' };
   if (z < 0.012) return z < LEVELS[1].from(app)
@@ -53,11 +53,11 @@ export function describe(app) {
     const g = chip.gate(x, y);
     if (g < 0) return { title: 'Bare silicon', body: 'An empty slot, left free so that wires could get through.' };
     const [a, b, o] = [phys.a[g], phys.b[g], phys.out[g]].map(n => (runner.light[4 * n] > 127 ? 1 : 0)), block = (BLOCKS[family(phys.blocks[phys.block[g]])] ?? ['the chip'])[0].toLowerCase();
-    if (z > 62) return { title: 'Four transistors', body: `Two PMOS (orange) each connect the output to the supply when their input is 0. Two NMOS (green), one after the other, connect it to ground when both inputs are 1. Now A is ${a} and B is ${b}, so Y is ${o}. Charge moves only while Y changes.` };
-    return { title: `NAND gate ${g.toLocaleString('en-US')} of ${count}`, body: `Its output is 0 only when both inputs are 1. This one is in the ${block}. The whole processor is this one shape, copied ${count} times and wired up.` };
+    if (z > 62) return { title: 'Four transistors', body: `Two PMOS (orange) each connect the output to the supply when their input is 0. Two NMOS (green), one after the other, connect it to ground when both inputs are 1. Now A is ${a} and B is ${b}, so Y is ${o}. Charge moves only while Y changes. Click A or B to flip it.` };
+    return { title: `NAND gate ${g.toLocaleString('en-US')} of ${count}`, body: `Its output is 0 only when both inputs are 1. This one is in the ${block}. The whole processor is this one shape, copied ${count} times and wired up. Click A or B to flip it.` };
   }
-  if (z > 3) return { title: 'Wires', body: 'Four layers of metal, alternating across and up. Bright is 1, dark is 0. No two wires touch: the circuit read back from these shapes matches the design exactly. Click a wire to follow it.' };
+  if (z > 3) return { title: 'Wires', body: 'Four layers of metal, alternating across and up. Bright is 1, dark is 0. No two wires touch: the circuit read back from these shapes matches the design exactly. Click a wire to take hold of it.' };
   const area = z > 0.75 && app.labels.areas.find(r => inside(r, x, y));
   if (area) { const [title, body] = BLOCKS[area.key]; return { title, body, level: 'cpu' }; }
-  return { title: 'The processor', level: 'cpu', body: `${count} NAND gates, coloured by job and lit by what they carry at this moment. It runs RISC-V code, one instruction per clock. Slow the clock down below to watch single instructions pass.` };
+  return { title: 'The processor', level: 'cpu', body: `${count} NAND gates, coloured by job and lit by what they carry at this moment. It runs RISC-V code, one instruction per clock. Click any gate or register bit to interfere with it, or give the chip a sum of your own.` };
 }

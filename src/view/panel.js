@@ -4,9 +4,10 @@ import { FULL } from '../machine/runner.js';
 import { S } from '../hw/sim.js';
 import { cartridge } from './cartridge.js';
 import { SCREEN, PIXEL } from './world.js';
+import { Workbench } from './workbench.js';
 
 const KEYS = ['left', 'right', 'up', 'down', 'A', 'B', 'Start'];
-const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
+export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const ago = clocks => { const s = clocks / FULL; return s < 0.0005 ? `${clocks.toLocaleString('en-US')} clocks` : s < 1 ? s < 0.01 ? `${(s * 1000).toFixed(1)} ms` : `${Math.round(s * 1000)} ms` : `${s.toFixed(1)} s`; };
 const TOKENS = /(\/\/.*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(0x[\da-fA-F]+|\d+)\b|\b(if|else|while|for|do|return|break|continue|switch|case|default|static|const|struct|enum|typedef|sizeof|volatile)\b|\b(int|unsigned|char|short|void|signed)\b|(^\s*#.*$)/gm;
 
@@ -27,27 +28,54 @@ export class Panel {
     $('panel-close').onclick = () => this.close();
   }
   open(mode, title) {
-    this.mode = mode;
+    this.leaveBench();
+    this.mode = this.box.dataset.mode = mode;
     this.box.hidden = false;
     this.$('panel-title').textContent = title;
-    this.$('source').setAttribute('aria-pressed', mode === 'source');
+    for (const id of ['source', 'bench']) this.$(id).setAttribute('aria-pressed', mode === id);
     this.app.reframe();
     this.body.replaceChildren();
   }
-  close() { this.mode = null; this.box.hidden = true; this.$('source').setAttribute('aria-pressed', false); this.app.mark = -1; this.app.reframe(); }
-  toggle(mode) { this.mode === mode ? this.close() : this.source(); }
+  close() { this.leaveBench(); this.mode = null; this.box.hidden = true; for (const id of ['source', 'bench']) this.$(id).setAttribute('aria-pressed', false); this.app.mark = -1; this.app.reframe(); }
+  toggle(mode) { this.mode === mode ? this.close() : this[mode](); }
+
+  // ---- workbench ----
+  bench() {
+    const { app } = this, before = app.runner.speed.id;
+    this.open('bench', 'Workbench');
+    app.pick = -1;
+    app.runner.startBench();
+    this.before = before;
+    this.tool = new Workbench(app);
+    this.body.append(...this.tool.nodes);
+    this.tool.feed();
+    app.showSpeed();
+    app.fly('cpu');
+  }
+  leaveBench() {
+    const { runner } = this.app;
+    if (!runner.bench) return;
+    runner.stopBench();
+    runner.delaysPerSecond = 40;
+    this.app.setSpeed(this.before);
+  }
 
   // ---- why ----
   async why(x, y) {
     const { app } = this, { runner } = app, before = runner.speed.id;
     app.setSpeed('pause');
     app.setAim(false, true);
+    if (runner.machine.chip.holds.size) {
+      this.open('why', 'Why this pixel?');
+      this.body.append(el('p', { textContent: 'The explanation works by replaying the program on a sound processor, and this one is damaged. Repair it, let the game run on, and ask again.' }));
+      return;
+    }
     app.lit = { x, y };
     app.mark = 0xb000 + y * 160 + x;
     this.open('why', `Why pixel ${x}, ${y}?`);
     const status = el('p', { textContent: 'Walking back through what ran…' });
     this.body.append(status);
-    const snaps = runner.snaps.map(s => ({ cycle: s.cycle, ram: s.ram, x: s.state.slice(S.X, S.X + 32), pc: s.state[S.PC] }));
+    const snaps = runner.snaps.slice(Math.max(0, runner.snaps.findLastIndex(s => s.edit))).map(s => ({ cycle: s.cycle, ram: s.ram, x: s.state.slice(S.X, S.X + 32), pc: s.state[S.PC] }));
     const r = await explain({
       x, y, snaps, end: runner.cycle, keyLog: runner.keyLog, words: cartridge.words, functions: cartridge.functions, deps: cartridge.dependence,
       pause: n => { status.textContent = `Walking back through what ran… ${(n / 1e6).toFixed(0)} million instructions`; return new Promise(done => setTimeout(done)); },
