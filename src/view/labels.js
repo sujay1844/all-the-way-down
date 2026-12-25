@@ -48,7 +48,7 @@ export class Labels {
     this.memory(app);
     if (z < 5) this.blocks();
     if (z > 0.5) this.registers(app);
-    if (z > 26 && app.pick < 0) this.spotlight(ctx, cam);
+    if (z > 26 && (app.pick < 0 || app.journey.active)) this.spotlight(ctx, cam);
     if (z > 24) this.gates(app);
     this.scaleBar();
   }

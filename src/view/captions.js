@@ -41,7 +41,7 @@ export function describe(app) {
   }
   if (inside(SCREEN, x, y) && z * PIXEL > 30) return { title: 'A pixel', body: 'Red, green and blue strips. Their brightness comes from one byte of memory, looked up in a table of 256 colours.', level: 'screen' };
   if (z < 0.012) return z < LEVELS[1].from(app)
-    ? { title: 'A game, and everything under it', body: `Press a key to play: arrows, Z and X, Enter. Then scroll into the little window. That chip is running the game: ${count} NAND gates, their logic worked out afresh on every clock.` }
+    ? { title: 'A game, and everything under it', body: `Press a key to play: arrows, Z and X, Enter. Then scroll into the little window. The chip in there is running the game: ${count} NAND gates, their logic worked out afresh on every clock.` }
     : { title: 'The screen', body: 'Arrows to move, Z for A, X for B, Enter for Start. The picture is 160 by 120 bytes of the memory on the chip below.' };
   if (inside(MEM, x, y)) {
     const a = byteAt(x, y), s = app.sections.find(s => a >= s.from && a < s.to);

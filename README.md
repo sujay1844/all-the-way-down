@@ -6,7 +6,7 @@ Open `dist/index.html`. No server or install needed (fonts come from Google Font
 
 ## Things to try
 
-- **Take the tour**, which goes from the console to a transistor in ten steps.
+- **Follow a key press.** Press something in a game, then let the camera follow that press: along the button's wire, through a gate and its transistors, into a register, to the decision in the code and out to the pixel it changed. It is found by running the game twice from that moment, with and without your press.
 - **Why this pixel?** Click a pixel. The page replays the recent past, walks backwards through every instruction that led to it, and ends at the line of C, and the key press if there was one.
 - **Break a wire** (inside the processor). It is held at 0 or 1 and the game carries on, on the damaged chip. Click any other wire to hold it too. **Rewind to before** undoes the damage and what it did.
 - **Click the inputs of a NAND gate** to flip them, or a register bit to change it.
@@ -22,7 +22,7 @@ Open `dist/index.html`. No server or install needed (fonts come from Google Font
 | `src/hw` | A RISC-V processor (RV32I plus multiply) described down to NAND gates: 27,840 of them, latches included |
 | `src/phys` | Floorplan, placer and router (Rust), and the extractor that reads a circuit back from rectangles |
 | `src/cc` | An optimising C compiler, in JavaScript |
-| `src/machine`, `src/why.js` | Clocking, time travel, and the backwards walk from a pixel to its causes |
+| `src/machine`, `src/why.js` | Clocking, time travel, the backwards walk from a pixel to its causes, and what a key press changed |
 | `src/view` | The page |
 | `programs` | STACK, DEEP, DIVE, WORM and the menu, in C |
 

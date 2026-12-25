@@ -18,6 +18,7 @@ const parts = Array.from({ length: 26 }, (_, i) => {
   return { x: CHIP.x + side * (17500 + rnd() * 24000), y: WINDOW.y + 1500 + rnd() * (WINDOW.h - 4500), w: rnd() > 0.5 ? 1500 : 800, dark: rnd() > 0.45 };
 }).filter((p, i, all) => all.slice(0, i).every(q => Math.hypot(p.x - q.x, p.y - q.y) > 2600));
 
+let drawn = '';
 export function drawDevice(ctx, cam, { screen, keys, gates }) {
   const s = cam.z, X = x => (x - cam.x) * s + cam.w / 2, Y = y => (y - cam.y) * s + cam.h / 2;
   const box = (r, colour, radius = 0, grow = 0) => {
@@ -36,6 +37,11 @@ export function drawDevice(ctx, cam, { screen, keys, gates }) {
     ctx.font = `${weight} ${size * s}px Barlow, "Helvetica Neue", sans-serif`;
     ctx.fillText(str, X(x), Y(y));
   };
+  // While nothing moves, only the picture on the screen needs drawing again
+  const sx = X(SCREEN.x), sy = Y(SCREEN.y), sw = SCREEN.w * s, sh = SCREEN.h * s, visible = sx < cam.w && sy < cam.h && sx + sw > 0 && sy + sh > 0;
+  const view = [cam.x, cam.y, s, cam.w, cam.h, ctx.canvas.width, keys, document.fonts.status].join();
+  if (view === drawn) { if (visible) drawScreen(ctx, cam, screen, sx, sy, PIXEL * s); return; }
+  drawn = view;
   ctx.fillStyle = DESK;
   ctx.fillRect(0, 0, cam.w, cam.h);
   const cavityFills = X(CAVITY.x) < 0 && Y(CAVITY.y) < 0 && X(CAVITY.x + CAVITY.w) > cam.w && Y(CAVITY.y + CAVITY.h) > cam.h;
@@ -51,8 +57,7 @@ export function drawDevice(ctx, cam, { screen, keys, gates }) {
   // screen
   box(SCREEN, '#c9c0af', 5200, 5200);
   box(SCREEN, INK, 4600, 4400);
-  const sx = X(SCREEN.x), sy = Y(SCREEN.y), sw = SCREEN.w * s, sh = SCREEN.h * s;
-  if (sx < cam.w && sy < cam.h && sx + sw > 0 && sy + sh > 0) drawScreen(ctx, cam, screen, sx, sy, PIXEL * s);
+  if (visible) drawScreen(ctx, cam, screen, sx, sy, PIXEL * s);
 
   text('All the', DEVICE.x + 13500, DEVICE.y + 15500, 7600, INK, 'left', 700);
   text('way down', DEVICE.x + 13500, DEVICE.y + 23000, 7600, INK, 'left', 700);

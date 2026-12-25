@@ -12,7 +12,7 @@ import { Labels, TINTS, family } from './labels.js';
 import { DIE, MEM, SCREEN, DEVICE, BUTTONS, CAVITY, PIXEL, inside, byteRect } from './world.js';
 import { cartridge } from './cartridge.js';
 import { describe, LEVELS } from './captions.js';
-import { Tour } from './tour.js';
+import { Journey } from './journey.js';
 import { Panel, pixelRect } from './panel.js';
 import { Tinker } from './tinker.js';
 
@@ -45,7 +45,7 @@ async function boot() {
   app.fly = (to, opts) => app.cam.fly(typeof to === 'string' ? app.view(to) : to, { still: calm, ...opts });
   app.setSpeed = id => { if (runner.bench) app.panel.close(); runner.setSpeed(id); showSpeed(); app.reframe(); };
   app.panel = new Panel(app, $);
-  app.tour = new Tour(app, $);
+  app.journey = new Journey(app, $);
   app.tinker = new Tinker(app);
 
   // ---- layout ----
@@ -54,7 +54,7 @@ async function boot() {
   const resize = () => {
     dpr = Math.min(2, devicePixelRatio || 1);
     const w = innerWidth, h = innerHeight;
-    for (const id of ['back', 'chip', 'front']) { $(id).width = w * dpr; $(id).height = h * dpr; }
+    for (const id of ['back', 'chip', 'front']) for (const [k, v] of [['width', w], ['height', h]]) if ($(id)[k] !== Math.floor(v * dpr)) $(id)[k] = v * dpr; // setting it clears it
     const bar = $('bar').offsetHeight, wide = w > 1000, strip = w > 1250 && READABLE.has(runner.speed.id) ? 74 : 0, right = $('panel').hidden ? 14 : $('panel').offsetWidth + 30;
     // Text lives in a column on the left when there is room, so views are framed in what remains
     app.cam.resize(w, h, wide ? { l: 316, t: 14, r: right, b: bar + 14 + strip } : { l: 8, t: w > 760 ? 14 : 60, r: 8, b: bar + 170 });
@@ -64,54 +64,65 @@ async function boot() {
     app.labels.inset = wide ? 316 : 0;
   };
   // The free area changed: keep what was in the middle there, and everything that was visible
+  let shift = null;
   app.reframe = () => {
-    const { cam } = app, { focus, z, free: before } = cam;
+    const { cam } = app, { focus, z, free: before } = cam, from = { x: cam.x, y: cam.y, z };
     resize();
     const now = cam.free, rw = now.w / before.w, rh = now.h / before.h;
     if (rw === 1 && rh === 1) return;
-    app.fly(cam.at(focus.x, focus.y, z > 8 ? z : z * (rw < 1 || rh < 1 ? Math.min(rw, rh) : Math.max(rw, rh))), { ms: 450 });
+    // Undoing the last change (a panel closed again) goes back to exactly the view before it
+    const back = shift && shift.z === z && shift.free.w === now.w && shift.free.h === now.h && shift.from;
+    const to = back || cam.at(focus.x, focus.y, z > 8 ? z : z * (rw < 1 || rh < 1 ? Math.min(rw, rh) : Math.max(rw, rh)));
+    shift = { from, free: before, z: to.z };
+    app.fly(to, { ms: 450 });
   };
   // Put a newly compiled program into the console
-  app.insert = () => { runner.reset(cartridge.image); app.sections = cartridge.sections(); app.setSpeed('full'); };
+  app.insert = () => { app.journey.twins = null; runner.reset(cartridge.image); app.sections = cartridge.sections(); app.setSpeed('full'); };
   addEventListener('resize', resize);
 
   // ---- controls ----
   $('ladder').innerHTML = LEVELS.map(l => `<button type="button" data-id="${l.id}">${l.name}</button>`).join('');
-  $('ladder').onclick = e => { const id = e.target.dataset.id; if (id) { app.tour.stop(); app.fly(id); } };
+  $('ladder').onclick = e => { const id = e.target.dataset.id; if (id) { app.journey.stop(); app.fly(id); } };
   $('speeds').innerHTML = SPEEDS.map(s => `<button type="button" data-id="${s.id}">${s.label}</button>`).join('');
   const showSpeed = app.showSpeed = () => { for (const b of $('speeds').children) b.setAttribute('aria-pressed', b.dataset.id === runner.speed.id); };
-  $('speeds').onclick = e => { if (e.target.dataset.id) app.setSpeed(e.target.dataset.id); };
+  $('speeds').onclick = e => { if (e.target.dataset.id) app.journey.stop(); if (e.target.dataset.id) app.setSpeed(e.target.dataset.id); };
   showSpeed();
   resize(); // only now does the bar have its final height
   app.cam.set(app.view('console'));
   document.fonts.ready.then(app.reframe);
   let resume = null;
   $('timeline').oninput = e => {
+    app.journey.stop();
     resume ??= runner.speed.id;
     if (runner.speed.id !== 'pause') app.setSpeed('pause');
     runner.seek(runner.oldest + (runner.end - runner.oldest) * e.target.value / 1000);
   };
   $('timeline').onchange = () => { if (resume) app.setSpeed(resume); resume = null; };
-  $('tour').onclick = () => app.tour.start();
+  $('follow').onclick = () => app.journey.active ? app.journey.stop() : app.journey.start();
   $('why').onclick = () => app.setAim(!app.aim);
-  $('source').onclick = () => app.panel.toggle('source');
-  $('bench').onclick = () => { app.tour.stop(); app.panel.toggle('bench'); };
-  $('mini').onclick = () => { app.tour.stop(); app.fly('screen'); };
-  app.setAim = (on, stay) => { app.aim = on; if (on) app.panel.close(); $('why').setAttribute('aria-pressed', on); $('front').classList.toggle('aim', on); if (on) { app.tour.stop(); app.fly('screen'); } if (!stay) app.lit = null; };
+  $('source').onclick = () => { app.journey.stop(); app.panel.toggle('source'); };
+  $('bench').onclick = () => { app.journey.stop(); app.panel.toggle('bench'); };
+  $('mini').onclick = () => { app.journey.stop(); app.fly('screen'); };
+  app.setAim = (on, stay) => { app.aim = on; if (on) app.panel.close(); $('why').setAttribute('aria-pressed', on); $('front').classList.toggle('aim', on); if (on) { app.journey.stop(); app.fly('screen'); } if (!stay) app.lit = null; };
 
   // ---- playing ----
   const KEYMAP = { ArrowLeft: 0, ArrowRight: 1, ArrowUp: 2, ArrowDown: 3, KeyZ: 4, KeyX: 5, Enter: 6, KeyA: 0, KeyD: 1, KeyW: 2, KeyS: 3 };
-  const press = (who, bit) => { app.held.set(who, bit); update(); };
-  const release = who => { if (app.held.delete(who)) update(); };
-  const update = () => { app.keys = [...app.held.values()].reduce((k, b) => k | 1 << b, 0); runner.setKeys(app.keys); };
+  const TAP = 40; // ms: the game looks at its buttons once a frame, so a quicker tap would go unseen
+  const press = (who, bit) => { app.journey.pressed(); app.held.set(who, { bit, at: performance.now() }); update(); };
+  const release = who => {
+    const h = app.held.get(who), left = h && h.at + TAP - performance.now();
+    if (left > 0) return setTimeout(() => app.held.get(who) === h && release(who), left);
+    if (app.held.delete(who)) update();
+  };
+  const update = () => { app.keys = [...app.held.values()].reduce((k, { bit }) => k | 1 << bit, 0); runner.setKeys(app.keys); };
   const typing = e => /INPUT|TEXTAREA/.test(e.target.tagName) && e.target.id !== 'timeline';
   addEventListener('keydown', e => {
     if (typing(e) || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.code in KEYMAP) { if (e.code === 'Enter' && e.target.tagName === 'BUTTON') return; e.preventDefault(); if (!e.repeat) press(e.code, KEYMAP[e.code]); return; }
     if (e.code === 'Space' && e.target.tagName !== 'BUTTON') { e.preventDefault(); app.setSpeed(runner.speed.id === 'pause' ? 'full' : 'pause'); }
-    if (e.code === 'Escape') { app.pick = app.mark = -1; app.setAim(false); app.tour.stop(); app.panel.close(); }
+    if (e.code === 'Escape') { app.pick = app.mark = -1; app.setAim(false); app.journey.stop(); app.panel.close(); }
     const level = LEVELS[+e.key - 1];
-    if (level) { app.tour.stop(); app.fly(level.id); }
+    if (level) { app.journey.stop(); app.fly(level.id); }
     if (e.key === '+' || e.key === '=') app.cam.zoomAt(app.cam.w / 2, app.cam.h / 2, 1.4);
     if (e.key === '-') app.cam.zoomAt(app.cam.w / 2, app.cam.h / 2, 1 / 1.4);
   });
@@ -125,7 +136,6 @@ async function boot() {
   const buttonAt = (x, y) => { const [wx, wy] = app.cam.toWorld(x, y); return BUTTONS.find(b => Math.hypot(b.x - wx, b.y - wy) < (b.pill ? 7500 : 9000)); };
   surface.addEventListener('wheel', e => {
     e.preventDefault();
-    app.tour.stop();
     app.cam.zoomAt(e.clientX, e.clientY, Math.exp(-Math.max(-60, Math.min(60, e.deltaY * (e.deltaMode ? 20 : 1))) * (e.ctrlKey ? 0.012 : 0.0042)));
   }, { passive: false });
   surface.addEventListener('pointerdown', e => {
@@ -145,7 +155,6 @@ async function boot() {
     pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (moved < 4) return;
     surface.classList.add('drag');
-    app.tour.stop();
     if (pointers.size === 1) return app.cam.pan(dx, dy);
     const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
     if (pinch) app.cam.zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch);
@@ -163,6 +172,7 @@ async function boot() {
   surface.addEventListener('pointercancel', up);
   surface.addEventListener('dblclick', e => { const [x, y] = app.cam.toWorld(e.clientX, e.clientY); app.fly({ x, y, z: app.cam.z * 4 }, { ms: 700 }); });
   const click = (px, py) => {
+    if (app.journey.active) return;
     const [x, y] = app.cam.toWorld(px, py);
     if (app.aim && inside(SCREEN, x, y)) return app.panel.why(Math.floor((x - SCREEN.x) / PIXEL), Math.floor((y - SCREEN.y) / PIXEL));
     if (!inside(DIE, x, y)) { app.pick = -1; return; }
@@ -192,7 +202,7 @@ async function boot() {
   // ---- what is running, when it is slow enough to read ----
   let shownPc = -1;
   const showNow = () => {
-    const on = READABLE.has(runner.speed.id) && !runner.bench, pc = machine.pc;
+    const on = READABLE.has(runner.speed.id) && !runner.bench && !app.journey.active, pc = machine.pc;
     $('now').hidden = !on;
     if (!on) { shownPc = -1; return; }
     const place = cartridge.at(pc);
@@ -212,7 +222,7 @@ async function boot() {
     if (box.dataset.key === key) return;
     box.dataset.key = key;
     box.hidden = !list.length;
-    box.replaceChildren(note, ...list.map(([textContent, onclick]) => Object.assign(document.createElement('button'), { type: 'button', textContent, onclick })));
+    box.replaceChildren(note, ...list.map(([textContent, onclick, className = '']) => Object.assign(document.createElement('button'), { type: 'button', textContent, onclick, className })));
   };
   const mini = $('mini').firstElementChild.getContext('2d');
 
@@ -239,7 +249,7 @@ async function boot() {
     if (app.mark >= 0 && app.lit) outline(front, app.cam, pixelRect(app.lit));
     showNow();
 
-    const about = describe(app), cap = app.tour.active ? null : about;
+    const about = describe(app), cap = app.journey.active ? null : about;
     if (cap && cap.title + cap.body !== captionKey) {
       captionKey = cap.title + cap.body;
       $('caption').querySelector('h1').textContent = cap.title;

@@ -9,10 +9,8 @@ export const FULL = 60 * TICK; // 1.966 MHz
 export const SPEEDS = [
   { id: 'pause', label: 'Paused' },
   { id: 'gates', label: 'Gate by gate' },
-  { id: 'step', label: '5 Hz', hz: 5 },
-  { id: 'slow', label: '1 kHz', hz: 1000 },
-  { id: 'mid', label: '100 kHz', hz: 100000 },
-  { id: 'full', label: '1.97 MHz', hz: FULL },
+  { id: 'step', label: 'Step by step', hz: 5 },
+  { id: 'full', label: 'Full speed', hz: FULL },
 ];
 const SNAP = 32 * TICK, KEEP = 220; // about half a second apart, about two minutes
 const SAMPLES = 8;
@@ -50,6 +48,7 @@ export class Runner {
 
   setSpeed(id) {
     this.speed = SPEEDS.find(s => s.id === id);
+    this.until = Infinity; // clock at which gate-by-gate mode stops ticking
     this.debt = 0;
     if (id !== 'gates') { if (this.gate) this.gate = null; } else this.startGates();
   }
@@ -58,6 +57,11 @@ export class Runner {
     this.forgetFuture();
     this.machine.keys = keys;
     this.keyLog.push({ cycle: this.cycle, keys });
+  }
+  // The past as far back as nobody interfered, in the form that explain() replays
+  history() {
+    const { snaps } = this;
+    return snaps.slice(Math.max(0, snaps.findLastIndex(s => s.edit)));
   }
   // Playing on from a rewound point replaces what came after
   forgetFuture() {
@@ -181,7 +185,7 @@ export class Runner {
   stepGate() {
     const { gate, machine } = this, { sim } = gate, pins = this.phys.pins;
     if (!sim.now.length) {
-      if (this.bench) return;
+      if (this.bench || (!gate.clk && this.cycle >= this.until)) return;
       gate.clk ^= 1;
       if (gate.clk) { if (machine.halted) return; this.advance(1); gate.delay = 0; }
       sim.set(pins.clk.bits[0], gate.clk);

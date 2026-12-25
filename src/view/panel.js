@@ -6,7 +6,7 @@ import { cartridge } from './cartridge.js';
 import { SCREEN, PIXEL } from './world.js';
 import { Workbench } from './workbench.js';
 
-const KEYS = ['left', 'right', 'up', 'down', 'A', 'B', 'Start'];
+export const KEYS = ['Left', 'Right', 'Up', 'Down', 'A', 'B', 'Start'];
 export const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids.filter(k => k != null)); return e; };
 const ago = clocks => { const s = clocks / FULL; return s < 0.0005 ? `${clocks.toLocaleString('en-US')} clocks` : s < 1 ? s < 0.01 ? `${(s * 1000).toFixed(1)} ms` : `${Math.round(s * 1000)} ms` : `${s.toFixed(1)} s`; };
 const TOKENS = /(\/\/.*|\/\*[\s\S]*?\*\/)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*')|\b(0x[\da-fA-F]+|\d+)\b|\b(if|else|while|for|do|return|break|continue|switch|case|default|static|const|struct|enum|typedef|sizeof|volatile)\b|\b(int|unsigned|char|short|void|signed)\b|(^\s*#.*$)/gm;
@@ -75,7 +75,7 @@ export class Panel {
     this.open('why', `Why pixel ${x}, ${y}?`);
     const status = el('p', { textContent: 'Walking back through what ran…' });
     this.body.append(status);
-    const snaps = runner.snaps.slice(Math.max(0, runner.snaps.findLastIndex(s => s.edit))).map(s => ({ cycle: s.cycle, ram: s.ram, x: s.state.slice(S.X, S.X + 32), pc: s.state[S.PC] }));
+    const snaps = runner.history().map(s => ({ cycle: s.cycle, ram: s.ram, x: s.state.slice(S.X, S.X + 32), pc: s.state[S.PC] }));
     const r = await explain({
       x, y, snaps, end: runner.cycle, keyLog: runner.keyLog, words: cartridge.words, functions: cartridge.functions, deps: cartridge.dependence,
       pause: n => { status.textContent = `Walking back through what ran… ${(n / 1e6).toFixed(0)} million instructions`; return new Promise(done => setTimeout(done)); },

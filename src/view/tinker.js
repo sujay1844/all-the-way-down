@@ -32,6 +32,7 @@ export class Tinker {
   }
   hold(net, v) { return this.change(h => h.set(net, v)); }
   release(net) { return this.change(h => h.delete(net)); }
+  repair() { return this.change(h => h.clear()); }
   toggle(net) { if (this.holdable(net)) this.hold(net, 1 ^ (this.holds.get(net) ?? this.level(net))); }
   breakOne() {
     const left = SPECTACULAR.filter(([w]) => !this.holds.has(w)), [wire, v] = left[Math.floor(Math.random() * left.length)] ?? SPECTACULAR[0];
@@ -43,27 +44,26 @@ export class Tinker {
   // What can be done about the thing in view: [label, action]
   offers(level) {
     const { app } = this, { pick, cam, chip, phys } = app;
-    if (app.tour.active || app.aim) return [];
+    if (app.journey.active || app.aim) return [];
     if (pick >= 0) {
-      const v = this.holds.get(pick), g = this.driver.get(pick), next = phys.a.findIndex((a, i) => a === pick || phys.b[i] === pick);
+      const v = this.holds.get(pick), g = this.driver.get(pick);
       return [
         ...(!this.holdable(pick) ? [] : v === undefined ? [0, 1].map(b => [`Hold at ${b}`, () => this.hold(pick, b)]) : [['Let go', () => this.release(pick)], [`Hold at ${1 ^ v}`, () => this.hold(pick, 1 ^ v)]]),
         ...(this.bits.has(pick) && v === undefined ? [['Flip this bit', () => app.runner.flip(pick)]] : []),
         ...(g === undefined ? [] : [['See its gate', () => this.visit(g)]]),
-        ...(next < 0 ? [] : [['Next gate', () => { app.pick = this.wire(phys.out[next]); this.visit(next); }]]),
       ];
     }
     if (cam.z > 26) {
       const g = chip.gate(cam.focus.x, cam.focus.y);
       return g < 0 ? [] : [['A', phys.a[g]], ['B', phys.b[g]]].filter(([, n]) => this.holdable(n)).map(([pin, n]) => [`Flip ${pin}`, () => this.toggle(n)]);
     }
-    if (level === 'console' || level === 'screen') return [];
+    if (level === 'console' || level === 'screen') return app.journey.ready && !this.holds.size ? [['Follow that key press', () => app.journey.start(), 'go']] : [];
     return [...(app.runner.bench ? [] : [['Open the workbench', () => app.panel.bench()]]), ['Break a wire', () => this.breakOne()]];
   }
   // Always on show while the chip is damaged
   repairs() {
     const n = this.holds.size;
-    if (!n) return [];
-    return [['Repair', () => this.change(h => h.clear())], ...(this.app.runner.bench ? [] : [['Rewind to before', () => this.app.runner.undo()]])];
+    if (!n || this.app.journey.active) return [];
+    return [['Repair', () => this.repair()], ...(this.app.runner.bench ? [] : [['Rewind to before', () => this.app.runner.undo()]])];
   }
 }

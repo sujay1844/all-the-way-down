@@ -85,12 +85,31 @@ function record(start, clocks, keyLog) {
   return { first: start.cycle, n, pcs, addr, value, end: iss };
 }
 
+// Marks what is the same in two runs: the k-th time an instruction ran since the program last read the keys
+// (once a frame, in a game) in one, against the same in the other
+function unmoved(t, u) {
+  const same = new Uint8Array(t.n), frames = r => { const at = [0]; for (let n = 0; n < r.n; n++) if (r.addr[n] === 0x10000) at.push(n); return [...at, r.n]; };
+  const tf = frames(t), uf = frames(u), first = new Int32Array(RAM_SIZE / 4 + 1);
+  for (let f = 0; f + 1 < Math.min(tf.length, uf.length); f++) {
+    first.fill(0);
+    for (let n = uf[f]; n < uf[f + 1]; n++) first[u.pcs[n] + 1]++;
+    for (let i = 1; i < first.length; i++) first[i] += first[i - 1];
+    const at = new Int32Array(uf[f + 1] - uf[f]), fill = first.slice(), next = first.slice();
+    for (let n = uf[f]; n < uf[f + 1]; n++) at[fill[u.pcs[n]]++] = n;
+    for (let n = tf[f]; n < tf[f + 1]; n++) {
+      const pc = t.pcs[n], k = next[pc]++;
+      if (k < first[pc + 1]) same[n] = t.value[n] === u.value[at[k]] && t.addr[n] === u.addr[at[k]];
+    }
+  }
+  return same;
+}
+
 /**
- * snaps: [{ cycle, ram, x, pc }] oldest first; end: the present cycle.
+ * x, y: a pixel, or target: any byte. snaps: [{ cycle, ram, x, pc }] oldest first; end: the present cycle.
+ * `twin`: a different keyLog. With it, only what differs between the two runs is followed (`strict`). An instruction that does the same there, the same time round, explains nothing.
  * Walks back through at most maxClocks. `pause` is awaited between stretches so a page can stay alive.
  */
-export async function explain({ x, y, snaps, end, keyLog, words, deps, functions, maxClocks = 24e6, pause = () => {} }) {
-  const target = FB + y * 160 + x;
+export async function explain({ x, y, target = FB + y * 160 + x, snaps, end, keyLog, words, deps, functions, maxClocks = 24e6, pause = () => {}, twin, strict = true, records = new Map() }) {
   const events = []; // instructions in the slice, newest first: { cycle, pc, value, addr, why: index of the consumer, via }
   const regs = new Int32Array(32).fill(-1), mem = new Map([[target, { by: -1 }]]), control = [];
   let paint = -1, depth = 0, key = -1, walked = 0, until = end, truncated = false;
@@ -99,7 +118,8 @@ export async function explain({ x, y, snaps, end, keyLog, words, deps, functions
   for (let s = snaps.length - 1; s >= 0 && key < 0; s--) {
     if (snaps[s].cycle >= until) continue;
     if (walked >= maxClocks) { truncated = true; break; }
-    const t = record(snaps[s], until - snaps[s].cycle, keyLog);
+    const clocks = until - snaps[s].cycle, seen = records.get(s), t = seen?.t ?? record(snaps[s], clocks, keyLog), idle = seen?.idle ?? (twin && unmoved(t, record(snaps[s], clocks, twin)));
+    records.set(s, { t, idle });
     until = snaps[s].cycle;
     walked += t.n;
     await pause(walked);
@@ -107,7 +127,10 @@ export async function explain({ x, y, snaps, end, keyLog, words, deps, functions
       const pc = t.pcs[n] * 4, i = words[t.pcs[n]], f = field(i);
       if (isReturn(f)) depth++;
       else if (isCall(f)) {
+        // What ran unconditionally in a function ran because the function was called
+        const c = twin ? control.findIndex(c => c.depth === depth && !c.branches) : -1;
         depth--;
+        if (c >= 0) { const [{ by }] = control.splice(c, 1); control.push({ depth, branches: deps.get(pc), by }); }
         if (paint >= 0 && calls.length < 12 && depth < (calls.at(-1)?.depth ?? events[paint].depth)) calls.push({ pc, depth });
       }
       const why = [];
@@ -115,11 +138,11 @@ export async function explain({ x, y, snaps, end, keyLog, words, deps, functions
         const size = 1 << (f.f3 & 3);
         for (let b = 0; b < size; b++) { const need = mem.get(t.addr[n] + b); if (need) { why.push(need.by); mem.delete(t.addr[n] + b); } }
       } else if (f.op === OP.BRANCH) {
-        for (let c = control.length - 1; c >= 0; c--) if (control[c].depth === depth && control[c].branches.includes(pc)) { why.push(control[c].by); control.splice(c, 1); }
+        for (let c = control.length - 1; c >= 0; c--) if (control[c].depth === depth && control[c].branches?.includes(pc)) { why.push(control[c].by); control.splice(c, 1); }
       } else if (f.rd && regs[f.rd] >= 0) { why.push(regs[f.rd]); regs[f.rd] = -1; }
-      if (!why.length) continue;
+      if (!why.length || (strict && idle?.[n])) continue;
 
-      const id = events.length, e = { cycle: t.first + n, pc, value: t.value[n], addr: t.addr[n], op: f.op, depth, why: why[0], via: f.op === OP.BRANCH ? 'decided' : 'made' };
+      const id = events.length, e = { cycle: t.first + n, pc, value: t.value[n], addr: t.addr[n], op: f.op, depth, why: why[0], via: f.op === OP.BRANCH ? 'decided' : 'made', moved: !idle?.[n] };
       events.push(e);
       if (paint < 0) paint = id;
       if (f.op === OP.LOAD) {
@@ -134,7 +157,7 @@ export async function explain({ x, y, snaps, end, keyLog, words, deps, functions
       if ([OP.REG, OP.IMM, OP.LOAD, OP.STORE, OP.BRANCH].includes(f.op) || (f.op === OP.JALR && !isReturn(f))) need(f.rs1);
       if (id === paint || f.op !== OP.LOAD) {
         const branches = deps.get(pc);
-        if (branches) control.push({ depth, branches, by: id });
+        if (branches || (twin && !control.some(c => c.depth === depth && !c.branches))) control.push({ depth, branches, by: id });
       }
     }
   }

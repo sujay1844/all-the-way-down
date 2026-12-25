@@ -152,7 +152,7 @@ export function buildCPU() {
     const differs = n.any(n.xor(x1, operand));
     const condition = n.mux([d.f3[2]], n.not(differs), less);
     const taken = n.and(d.branch, n.xor(condition, [d.f3[0]]));
-    n.name('taken', taken);
+    n.name('no branch', [n.a[n.gateOf.get(taken[0])]]);
     const relative = n.or(taken, d.jal), run = n.not(n.any([...relative, ...d.jalr, ...d.system]));
     const nextPC = n.select([[relative, target.slice(2)], [d.jalr, sum.slice(2)], [d.system, pc.q], [run, next.slice(2)]]);
     pc.d = n.and(nextPC, splat(n.not(rst), 30));
