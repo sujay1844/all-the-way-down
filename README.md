@@ -41,6 +41,8 @@ bun scripts/build.js
 
 Then open `dist/index.html`. It is one file and needs no server. Fonts come from Google Fonts when online.
 
+The live site is on Vercel, and every push to `main` updates it.
+
 ## What is in here
 
 | | |
