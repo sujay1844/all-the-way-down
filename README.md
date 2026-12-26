@@ -2,7 +2,9 @@
 
 A hand-held console in a web page. Play a game on it, then zoom in: screen, memory, processor, wires, one NAND gate, four transistors. It is all one picture, and all of it is running the game.
 
-Open `dist/index.html`. No server or install needed (fonts come from Google Fonts when online).
+**[Try it live](https://all-the-way-down-nine.vercel.app)**
+
+https://github.com/user-attachments/assets/4d75a3da-1df1-4448-a733-d9bde67fe2d9
 
 ## Things to try
 
@@ -14,6 +16,30 @@ Open `dist/index.html`. No server or install needed (fonts come from Google Font
 - **Gate by gate** slows the clock until you can see a change ripple through the adder.
 - **Drag the timeline** to go back, then carry on from there.
 - **Source** has the C for everything on the console. Edit it and press Run; the compiler is in the page.
+
+## How it works
+
+**The processor is only NAND gates.** `src/hw/cpu.js` describes a RISC-V processor that runs one instruction per clock. It is expanded into 27,840 two-input NAND gates, registers included.
+
+**The gates run fast enough to play on.** The page turns the logic into WebAssembly in which a pair of instructions works out up to 32 gates at once. That is enough for about two million clocks a second, and every logic gate is evaluated on every clock. Breaking a wire changes the design and builds a new WebAssembly module, so the game carries on, on a chip that really is damaged.
+
+**The picture is a real layout.** A placer and router written in Rust gave every gate a place and every connection its own metal, on four layers. A separate program then read the circuit back from the bare rectangles and got the same design. WebGL draws those shapes, and each frame a small texture says which wires are at 1.
+
+**The software is real too.** The games are written in C. The compiler, also in the page, turns them into the machine code that sits in the console's memory. It keeps track of which line each instruction came from, which is how the page can show you the C behind a wire.
+
+**Going back is replaying.** The machine depends only on its program, when keys were pressed and what you did to the chip. The page saves its state about twice a second, and gets to any other moment by running forward from the nearest save.
+
+**A key press is followed by comparison.** Two copies of the machine run from the moment of the press, one with it and one without, until their pictures differ. From the first differing pixels, the page walks back through the instructions that produced them until it reaches the one that read the button.
+
+## Run it
+
+Needs [Bun](https://bun.sh). There is nothing to install.
+
+```bash
+bun scripts/build.js
+```
+
+Then open `dist/index.html`. It is one file and needs no server. Fonts come from Google Fonts when online.
 
 ## What is in here
 
@@ -52,3 +78,7 @@ bun scripts/build.js
 - At full speed the page evaluates the processor's logic gates once per clock and treats each register bit as one stored value. The levels drawn on individual wires are worked out from that. "Gate by gate" simulates every gate, with the same delay for each.
 - Wires of the clock, and those inside a latch, cannot be held.
 - The design rules are invented and simple. Wire delay, voltage drop and power delivery beyond the supply rails are not modelled, so this could not be sent to a factory.
+
+## License
+
+[MIT](LICENSE)

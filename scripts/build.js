@@ -7,7 +7,7 @@ define.SOURCES = JSON.stringify(JSON.parse(text(`${P}/manifest.json`)).order.map
 const r = await Bun.build({ entrypoints: ['src/view/main.js'], target: 'browser', format: 'esm', define });
 if (!r.success) { console.error(r.logs.join('\n')); process.exit(1); }
 const js = (await r.outputs[0].text()).replaceAll('</script', '<\\/script');
-const html = text('src/view/index.html').replace('/*CSS*/', () => text('src/view/style.css')).replace('/*JS*/', () => js);
+const html = text('src/view/index.html').replace('/*CSS*/', () => text('src/view/style.css')).replace('/*ICON*/', b64('assets/favicon.svg')).replace('/*JS*/', () => js);
 mkdirSync('dist', { recursive: true });
 writeFileSync('dist/index.html', html);
 console.log(`dist/index.html ${(html.length / 1e6).toFixed(2)} MB`);
